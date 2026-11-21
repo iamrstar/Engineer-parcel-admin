@@ -1084,7 +1084,7 @@ export default function Leads() {
           {/* 1. Fresh Leads (Today & Yesterday) */}
           <div 
             onClick={() => { setViewScope('fresh_20_21'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] ${
               viewScope === 'fresh_20_21'
                 ? 'bg-gradient-to-br from-indigo-600 to-indigo-700 text-white border-indigo-600 shadow-sm ring-2 ring-indigo-500/30'
                 : 'bg-white hover:border-indigo-300 border-slate-200 shadow-2xs'
@@ -1093,14 +1093,14 @@ export default function Leads() {
           >
             <div className="flex items-center justify-center gap-1">
               <Sparkles className={`w-3 h-3 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-600'}`} />
-              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'fresh_20_21' ? 'text-indigo-100' : 'text-slate-500'}`}>
-                Today & Yesterday
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${viewScope === 'fresh_20_21' ? 'text-indigo-100' : 'text-slate-500'}`}>
+                Fresh Leads
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-700'}`}>
               {metrics.freshTotal}
             </p>
-            <span className={`text-[9px] font-bold ${viewScope === 'fresh_20_21' ? 'text-indigo-200' : 'text-slate-400'}`}>
+            <span className={`text-[9px] font-bold truncate ${viewScope === 'fresh_20_21' ? 'text-indigo-200' : 'text-slate-400'}`}>
               {rolling.yesterdayLabel} & {rolling.todayLabel}
             </span>
           </div>
@@ -1108,7 +1108,7 @@ export default function Leads() {
           {/* 2. Pending Inquiries */}
           <div 
             onClick={() => { setViewScope('pending_pool'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between relative ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] relative ${
               viewScope === 'pending_pool'
                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-500/30'
                 : 'bg-white hover:border-blue-300 border-slate-200 shadow-2xs'
@@ -1120,14 +1120,14 @@ export default function Leads() {
             )}
             <div className="flex items-center justify-center gap-1">
               <Inbox className={`w-3 h-3 ${viewScope === 'pending_pool' ? 'text-white' : 'text-blue-600'}`} />
-              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'pending_pool' ? 'text-blue-100' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${viewScope === 'pending_pool' ? 'text-blue-100' : 'text-slate-500'}`}>
                 Pending
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${viewScope === 'pending_pool' ? 'text-white' : 'text-blue-700'}`}>
               {metrics.pendingTotal}
             </p>
-            <span className={`text-[9px] font-bold ${viewScope === 'pending_pool' ? 'text-blue-200' : 'text-blue-600/80'}`}>
+            <span className={`text-[9px] font-bold truncate ${viewScope === 'pending_pool' ? 'text-blue-200' : 'text-blue-600/80'}`}>
               Ready to claim
             </span>
           </div>
@@ -1135,7 +1135,7 @@ export default function Leads() {
           {/* 3. In Follow-Up */}
           <div 
             onClick={() => { setViewScope('active_pipeline'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] ${
               viewScope === 'active_pipeline'
                 ? 'bg-purple-600 text-white border-purple-600 shadow-sm ring-2 ring-purple-500/30'
                 : 'bg-white hover:border-purple-300 border-slate-200 shadow-2xs'
@@ -1144,14 +1144,14 @@ export default function Leads() {
           >
             <div className="flex items-center justify-center gap-1">
               <Users className={`w-3 h-3 ${viewScope === 'active_pipeline' ? 'text-white' : 'text-purple-600'}`} />
-              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'active_pipeline' ? 'text-purple-100' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${viewScope === 'active_pipeline' ? 'text-purple-100' : 'text-slate-500'}`}>
                 In Pipeline
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${viewScope === 'active_pipeline' ? 'text-white' : 'text-purple-700'}`}>
               {metrics.activeTotal}
             </p>
-            <span className={`text-[9px] font-bold ${viewScope === 'active_pipeline' ? 'text-purple-200' : 'text-purple-600/80'}`}>
+            <span className={`text-[9px] font-bold truncate ${viewScope === 'active_pipeline' ? 'text-purple-200' : 'text-purple-600/80'}`}>
               Team working
             </span>
           </div>
@@ -1159,7 +1159,7 @@ export default function Leads() {
           {/* 4. Overdue Calls */}
           <div 
             onClick={() => { setViewScope('due_today_overdue'); setFollowUpFilter('overdue'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] ${
               followUpFilter === 'overdue' || (viewScope === 'due_today_overdue' && metrics.overdueTotal > 0)
                 ? 'bg-rose-600 text-white border-rose-600 shadow-sm ring-2 ring-rose-500/30'
                 : 'bg-white hover:border-rose-300 border-slate-200 shadow-2xs'
@@ -1168,14 +1168,14 @@ export default function Leads() {
           >
             <div className="flex items-center justify-center gap-1">
               <AlertTriangle className={`w-3 h-3 ${followUpFilter === 'overdue' ? 'text-white' : 'text-rose-500'}`} />
-              <span className={`text-[9px] font-black uppercase tracking-wider ${followUpFilter === 'overdue' ? 'text-rose-100' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${followUpFilter === 'overdue' ? 'text-rose-100' : 'text-slate-500'}`}>
                 Overdue
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${followUpFilter === 'overdue' ? 'text-white' : 'text-rose-600'}`}>
               {metrics.overdueTotal}
             </p>
-            <span className={`text-[9px] font-bold ${followUpFilter === 'overdue' ? 'text-rose-200' : 'text-rose-600/80'}`}>
+            <span className={`text-[9px] font-bold truncate ${followUpFilter === 'overdue' ? 'text-rose-200' : 'text-rose-600/80'}`}>
               Call now
             </span>
           </div>
@@ -1183,7 +1183,7 @@ export default function Leads() {
           {/* 5. Due Today */}
           <div 
             onClick={() => { setViewScope('due_today_overdue'); setFollowUpFilter('due_today'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] ${
               followUpFilter === 'due_today'
                 ? 'bg-amber-500 text-white border-amber-500 shadow-sm ring-2 ring-amber-500/30'
                 : 'bg-white hover:border-amber-300 border-slate-200 shadow-2xs'
@@ -1192,14 +1192,14 @@ export default function Leads() {
           >
             <div className="flex items-center justify-center gap-1">
               <Clock className={`w-3 h-3 ${followUpFilter === 'due_today' ? 'text-white' : 'text-amber-500'}`} />
-              <span className={`text-[9px] font-black uppercase tracking-wider ${followUpFilter === 'due_today' ? 'text-amber-100' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${followUpFilter === 'due_today' ? 'text-amber-100' : 'text-slate-500'}`}>
                 Due Today
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${followUpFilter === 'due_today' ? 'text-white' : 'text-amber-600'}`}>
               {metrics.dueTodayTotal}
             </p>
-            <span className={`text-[9px] font-bold ${followUpFilter === 'due_today' ? 'text-amber-200' : 'text-amber-600/80'}`}>
+            <span className={`text-[9px] font-bold truncate ${followUpFilter === 'due_today' ? 'text-amber-200' : 'text-amber-600/80'}`}>
               Callbacks
             </span>
           </div>
@@ -1207,7 +1207,7 @@ export default function Leads() {
           {/* 6. Converted (Won) */}
           <div 
             onClick={() => { setViewScope('converted'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] ${
               viewScope === 'converted'
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-500/30'
                 : 'bg-white hover:border-emerald-300 border-slate-200 shadow-2xs'
@@ -1216,14 +1216,14 @@ export default function Leads() {
           >
             <div className="flex items-center justify-center gap-1">
               <CheckCircle2 className={`w-3 h-3 ${viewScope === 'converted' ? 'text-white' : 'text-emerald-500'}`} />
-              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'converted' ? 'text-emerald-100' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${viewScope === 'converted' ? 'text-emerald-100' : 'text-slate-500'}`}>
                 Converted
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${viewScope === 'converted' ? 'text-white' : 'text-emerald-600'}`}>
               {metrics.convertedTotal}
             </p>
-            <span className={`text-[9px] font-bold ${viewScope === 'converted' ? 'text-emerald-200' : 'text-emerald-600/80'}`}>
+            <span className={`text-[9px] font-bold truncate ${viewScope === 'converted' ? 'text-emerald-200' : 'text-emerald-600/80'}`}>
               Won deals
             </span>
           </div>
@@ -1231,7 +1231,7 @@ export default function Leads() {
           {/* 7. Old Leads Archive */}
           <div 
             onClick={() => { setViewScope('old_leads'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] ${
               viewScope === 'old_leads'
                 ? 'bg-slate-700 text-white border-slate-700 shadow-sm ring-2 ring-slate-500/30'
                 : 'bg-white hover:border-slate-400 border-slate-200 shadow-2xs'
@@ -1240,14 +1240,14 @@ export default function Leads() {
           >
             <div className="flex items-center justify-center gap-1">
               <Archive className={`w-3 h-3 ${viewScope === 'old_leads' ? 'text-white' : 'text-slate-500'}`} />
-              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'old_leads' ? 'text-slate-200' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${viewScope === 'old_leads' ? 'text-slate-200' : 'text-slate-500'}`}>
                 Old Leads
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${viewScope === 'old_leads' ? 'text-white' : 'text-slate-700'}`}>
               {metrics.oldTotal}
             </p>
-            <span className={`text-[9px] font-bold ${viewScope === 'old_leads' ? 'text-slate-300' : 'text-slate-400'}`}>
+            <span className={`text-[9px] font-bold truncate ${viewScope === 'old_leads' ? 'text-slate-300' : 'text-slate-400'}`}>
               Before {rolling.yesterdayLabel}
             </span>
           </div>
@@ -1255,7 +1255,7 @@ export default function Leads() {
           {/* 8. Total Records */}
           <div 
             onClick={() => { setViewScope('all_time'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between min-h-[82px] ${
               viewScope === 'all_time'
                 ? 'bg-slate-900 text-white border-slate-900 shadow-sm ring-2 ring-slate-700/30'
                 : 'bg-white hover:border-slate-400 border-slate-200 shadow-2xs'
@@ -1263,14 +1263,14 @@ export default function Leads() {
             title="All records in database"
           >
             <div className="flex items-center justify-center gap-1">
-              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'all_time' ? 'text-slate-300' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider truncate ${viewScope === 'all_time' ? 'text-slate-300' : 'text-slate-500'}`}>
                 Total Leads
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${viewScope === 'all_time' ? 'text-white' : 'text-slate-900'}`}>
               {metrics.totalAll}
             </p>
-            <span className={`text-[9px] font-bold ${viewScope === 'all_time' ? 'text-slate-400' : 'text-slate-500'}`}>
+            <span className={`text-[9px] font-bold truncate ${viewScope === 'all_time' ? 'text-slate-400' : 'text-slate-500'}`}>
               All time
             </span>
           </div>
@@ -1508,10 +1508,10 @@ export default function Leads() {
                   return (
                     <div 
                       key={lead._id} 
-                      className="border border-blue-200/90 hover:border-blue-400 bg-white rounded-xl p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                      className="border border-blue-200/90 hover:border-blue-400 bg-white rounded-2xl p-4 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-3.5"
                     >
                       {/* Customer Name, Phone & Date/Channel Badges */}
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <h3 className="text-sm font-black text-slate-900 truncate" title={lead.name}>
@@ -1555,58 +1555,74 @@ export default function Leads() {
                         )}
 
                         {/* Notes / Requirement message */}
-                        {(lead.notes || lead.details?.message || lead.details?.requirement) && (
-                          <p className="text-xs text-slate-600 italic bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100 line-clamp-2">
+                        {(lead.notes || lead.details?.message || lead.details?.requirement) ? (
+                          <p className="text-xs text-slate-600 italic bg-blue-50/50 px-2.5 py-1.5 rounded-xl border border-blue-100 line-clamp-2">
                             "{lead.notes || lead.details?.message || lead.details?.requirement}"
                           </p>
+                        ) : (
+                          <div className="h-2" />
                         )}
                       </div>
 
-                      {/* Action Buttons */}
-                      <div className="pt-2.5 border-t border-blue-100 flex items-center justify-between gap-1.5 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedLeadForDrawer(lead)}
-                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-all flex items-center gap-1 shrink-0"
-                          title="Open WhatsApp drawer"
-                        >
-                          <Clock className="w-3.5 h-3.5 text-slate-500" />
-                          <span>History</span>
-                        </button>
+                      {/* Clean 2-Tier Action Buttons (No overflow, perfect symmetry) */}
+                      <div className="space-y-2 pt-2.5 border-t border-blue-100">
+                        {/* Row 1: Primary Actions - Accept Lead & Book Order in 2 equal 50% columns */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleAccept(lead._id)}
+                            className="w-full py-2 px-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-xl shadow-2xs transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                            title="Accept inquiry into your active leads"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Accept</span>
+                          </button>
 
-                        <div className="flex items-center gap-1.5 ml-auto">
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleOldLead(lead, true)}
-                              className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 text-xs font-bold rounded-lg border border-slate-200 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-                              title="Move to Old Leads Archive"
-                            >
-                              <Archive className="w-3.5 h-3.5 text-slate-500" />
-                              <span>Make Old</span>
-                            </button>
-                          )}
                           <button
                             type="button"
                             onClick={() => navigate('/manual-booking', { state: { fromLead: lead } })}
-                            className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+                            className="w-full py-2 px-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white text-xs font-black rounded-xl shadow-2xs transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
                             title="Convert this inquiry directly into an order with pre-filled details"
                           >
-                            <Package className="w-3.5 h-3.5 text-indigo-600" />
+                            <Package className="w-3.5 h-3.5 text-indigo-200 shrink-0" />
                             <span>Book Order</span>
                           </button>
+                        </div>
+
+                        {/* Row 2: Secondary Utilities - History, Make Old (Admin), Decline */}
+                        <div className="grid grid-cols-3 gap-1.5">
                           <button
-                            onClick={() => handleDecline(lead._id)}
-                            className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 text-xs font-bold rounded-lg transition-colors cursor-pointer shrink-0"
+                            type="button"
+                            onClick={() => setSelectedLeadForDrawer(lead)}
+                            className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer truncate"
+                            title="Open WhatsApp & discussion drawer"
                           >
-                            Decline
+                            <Clock className="w-3 h-3 text-slate-500 shrink-0" />
+                            <span className="truncate">History</span>
                           </button>
+
+                          {isAdmin ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOldLead(lead, true)}
+                              className="py-1.5 px-2 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer truncate"
+                              title="Move to Old Leads Archive"
+                            >
+                              <Archive className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span className="truncate">Make Old</span>
+                            </button>
+                          ) : (
+                            <div />
+                          )}
+
                           <button
-                            onClick={() => handleAccept(lead._id)}
-                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-lg shadow-2xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
+                            type="button"
+                            onClick={() => handleDecline(lead._id)}
+                            className="py-1.5 px-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer truncate"
+                            title="Decline this inquiry"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Accept</span>
+                            <X className="w-3 h-3 text-rose-500 shrink-0" />
+                            <span className="truncate">Decline</span>
                           </button>
                         </div>
                       </div>
