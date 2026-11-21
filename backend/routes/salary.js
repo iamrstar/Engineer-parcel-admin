@@ -48,6 +48,113 @@ router.get("/user/:id", adminAuth, async (req, res) => {
 });
 
 /**
+ * @route   GET /api/salary/user/:id/incentive
+ * @desc    Fetch total incentive earned by a staff member in a specific date range from Incentive Report
+ * @access  Admin
+ */
+router.get("/user/:id/incentive", adminAuth, async (req, res) => {
+    try {
+        const { startDate, endDate, month, year } = req.query;
+        const userId = req.params.id;
+
+        let start, end;
+        if (startDate && endDate) {
+            start = new Date(startDate);
+            end = new Date(endDate);
+            end.setHours(23, 59, 59, 999);
+        } else {
+            // Default to full calendar month of selected or current month
+            const now = new Date();
+            const targetYear = Number(year) || now.getFullYear();
+            let targetMonthIndex = now.getMonth();
+            if (month) {
+                const monthNames = [
+                    "january", "february", "march", "april", "may", "june",
+                    "july", "august", "september", "october", "november", "december"
+                ];
+                const idx = monthNames.indexOf(month.toLowerCase());
+                if (idx !== -1) targetMonthIndex = idx;
+                else if (!isNaN(Number(month))) targetMonthIndex = Number(month) - 1;
+            }
+            start = new Date(targetYear, targetMonthIndex, 1, 0, 0, 0, 0);
+            end = new Date(targetYear, targetMonthIndex + 1, 0, 23, 59, 59, 999);
+        }
+
+        const Booking = require("../models/Booking");
+        const bookings = await Booking.find({
+            createdAt: { $gte: start, $lte: end },
+            $or: [
+                { salesAgent: userId },
+                { handlingAgent: userId },
+                { packagingAgent: userId }
+            ]
+        })
+            .select("bookingId createdAt pricing salesAgent handlingAgent packagingAgent isVendorBooking vendorId vendorName")
+            .lean();
+
+        let totalIncentive = 0;
+        const orderItems = [];
+
+        bookings.forEach(booking => {
+            const isVendorOrder = Boolean(
+                booking.isVendorBooking ||
+                (booking.vendorId && booking.vendorId.trim() !== "")
+            );
+
+            const totalAmount = booking.pricing?.totalAmount || 0;
+            const maxIncentive = Math.min(500, totalAmount * 0.05); // 5% max 500
+            const splitIncentive = maxIncentive / 2; // 2.5% max 250
+
+            if (splitIncentive <= 0) return;
+
+            const userIdStr = userId.toString();
+            let earnedOnThisBooking = 0;
+            const rolesEarned = [];
+
+            if (booking.salesAgent && booking.salesAgent.toString() === userIdStr) {
+                earnedOnThisBooking += splitIncentive;
+                rolesEarned.push("Sales / Lead");
+            }
+            if (booking.handlingAgent && !isVendorOrder && booking.handlingAgent.toString() === userIdStr) {
+                earnedOnThisBooking += splitIncentive;
+                rolesEarned.push("Handling");
+            }
+            if (booking.packagingAgent && booking.packagingAgent.toString() === userIdStr) {
+                earnedOnThisBooking += splitIncentive;
+                rolesEarned.push("Dispatch / Packaging");
+            }
+
+            if (earnedOnThisBooking > 0) {
+                totalIncentive += earnedOnThisBooking;
+                orderItems.push({
+                    bookingId: booking.bookingId,
+                    date: booking.createdAt,
+                    orderValue: totalAmount,
+                    incentiveEarned: earnedOnThisBooking,
+                    roles: rolesEarned.join(", ")
+                });
+            }
+        });
+
+        const pad = (n) => String(n).padStart(2, "0");
+        const formatYmd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+        res.json({
+            success: true,
+            userId,
+            startDate: formatYmd(start),
+            endDate: formatYmd(end),
+            totalIncentive: Math.round(totalIncentive),
+            orderCount: orderItems.length,
+            orders: orderItems
+        });
+    } catch (error) {
+        console.error("Error fetching user incentive for salary:", error);
+        res.status(500).json({ success: false, message: "Server error fetching user incentive" });
+    }
+});
+
+/**
  * @route   POST /api/salary/calculate
  * @desc    Live calculation helper for salary slip preview
  * @access  Admin

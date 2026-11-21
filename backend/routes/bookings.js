@@ -339,24 +339,28 @@ router.get("/stats/incentive-report", adminAuth, async (req, res) => {
     let dateFilterQuery = {};
 
     if (startDate && endDate) {
+      const endD = new Date(endDate);
+      endD.setHours(23, 59, 59, 999);
       dateFilterQuery = {
         $gte: new Date(startDate),
-        $lte: new Date(endDate)
+        $lte: endD
       };
     }
 
     const bookingQuery = dateFilterQuery.$gte ? { createdAt: dateFilterQuery } : {};
 
-    // Only fetch bookings where handlingAgent or packagingAgent exists
+    // Fetch bookings where salesAgent, handlingAgent or packagingAgent exists
     bookingQuery.$or = [
+      { salesAgent: { $exists: true, $ne: null } },
       { handlingAgent: { $exists: true, $ne: null } },
       { packagingAgent: { $exists: true, $ne: null } }
     ];
 
     const bookings = await Booking.find(bookingQuery)
+      .populate('salesAgent', 'name role')
       .populate('handlingAgent', 'name role')
       .populate('packagingAgent', 'name role')
-      .select('bookingId createdAt pricing handlingAgent packagingAgent isVendorBooking vendorId vendorName')
+      .select('bookingId createdAt pricing salesAgent handlingAgent packagingAgent isVendorBooking vendorId vendorName')
       .lean();
 
     const incentiveEvents = [];
@@ -372,6 +376,21 @@ router.get("/stats/incentive-report", adminAuth, async (req, res) => {
       const splitIncentive = maxIncentive / 2; // 2.5% max 250
 
       if (splitIncentive <= 0) return;
+
+      // Check Sales Agent (Converted Lead / Booking Creator)
+      if (booking.salesAgent) {
+        if (!userId || userId === 'all' || booking.salesAgent._id.toString() === userId) {
+          incentiveEvents.push({
+            bookingId: booking.bookingId,
+            date: booking.createdAt,
+            staffId: booking.salesAgent._id,
+            staffName: booking.salesAgent.name,
+            role: 'Sales / Lead',
+            orderValue: totalAmount,
+            incentiveEarned: splitIncentive
+          });
+        }
+      }
 
       // Check Handling Agent (Blocked for vendor-assigned orders)
       if (booking.handlingAgent && !isVendorOrder) {

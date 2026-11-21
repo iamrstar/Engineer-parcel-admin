@@ -40,7 +40,8 @@ import {
     CheckCheck,
     Globe,
     Building2,
-    MapPin
+    MapPin,
+    Sparkles
 } from "lucide-react"
 
 // Months list
@@ -191,6 +192,12 @@ const UserManagement = ({ defaultTab }) => {
     const [remarksNote, setRemarksNote] = useState("")
     const [sendEmailChecked, setSendEmailChecked] = useState(true)
     const [updateDefaultChecked, setUpdateDefaultChecked] = useState(false)
+
+    // Incentive Auto-Fetch from Orders state
+    const [incentiveStartDate, setIncentiveStartDate] = useState("")
+    const [incentiveEndDate, setIncentiveEndDate] = useState("")
+    const [isFetchingIncentive, setIsFetchingIncentive] = useState(false)
+    const [incentiveInfo, setIncentiveInfo] = useState(null)
 
     const [releasingSalary, setReleasingSalary] = useState(false)
     const [salaryHistory, setSalaryHistory] = useState([])
@@ -439,8 +446,10 @@ const UserManagement = ({ defaultTab }) => {
         setLastReleasedSlip(null)
 
         const now = new Date()
-        setPayMonth(MONTHS_LIST[now.getMonth()])
-        setPayYear(String(now.getFullYear()))
+        const currentMonthName = MONTHS_LIST[now.getMonth()]
+        const currentYearStr = String(now.getFullYear())
+        setPayMonth(currentMonthName)
+        setPayYear(currentYearStr)
         setPaymentDate(now.toISOString().slice(0, 10))
         setEmployeeIdInput(user.username ? `EMP-${user.username.toUpperCase()}` : "EMP-001")
         setDesignationInput(user.designation || "Operations Staff")
@@ -450,7 +459,7 @@ const UserManagement = ({ defaultTab }) => {
         setSendEmailChecked(!!user.email)
         setUpdateDefaultChecked(false)
 
-        const defaultPeriod = `${MONTHS_LIST[now.getMonth()]} ${now.getFullYear()}`
+        const defaultPeriod = `${currentMonthName} ${currentYearStr}`
         setRemarksNote(`Salary released for ${defaultPeriod}`)
 
         const s = user.salaryDetails || {}
@@ -471,7 +480,21 @@ const UserManagement = ({ defaultTab }) => {
         ]
         setDeductionsList(initialDeductions)
 
+        // Initialize default incentive date window: 1st of current month to last day of month
+        const pad = (n) => String(n).padStart(2, "0")
+        const curM = now.getMonth()
+        const curY = now.getFullYear()
+        const defaultStart = `${curY}-${pad(curM + 1)}-01`
+        const lastD = new Date(curY, curM + 1, 0).getDate()
+        const defaultEnd = `${curY}-${pad(curM + 1)}-${pad(lastD)}`
+        setIncentiveStartDate(defaultStart)
+        setIncentiveEndDate(defaultEnd)
+        setIncentiveInfo(null)
+
         setIsSalaryModalOpen(true)
+
+        // Auto-fetch incentive from Incentive Report for this user
+        fetchUserIncentive(user, defaultStart, defaultEnd, true, currentMonthName, currentYearStr)
 
         try {
             const token = localStorage.getItem("adminToken") || localStorage.getItem("token")
@@ -484,6 +507,93 @@ const UserManagement = ({ defaultTab }) => {
         } catch (e) {
             console.error("Failed to load user salary history:", e)
         }
+    }
+
+    // Auto-fetch incentive from Incentive Report for selected user & date window
+    const fetchUserIncentive = async (user, startStr, endStr, autoApply = true, monthLabel = payMonth, yearLabel = payYear) => {
+        if (!user) return
+        try {
+            setIsFetchingIncentive(true)
+            const token = localStorage.getItem("adminToken") || localStorage.getItem("token")
+            const params = {}
+            if (startStr && endStr) {
+                params.startDate = startStr
+                params.endDate = endStr
+            } else {
+                params.month = monthLabel
+                params.year = yearLabel
+            }
+
+            const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/salary/user/${user._id}/incentive`, {
+                headers: { Authorization: `Bearer ${token}` },
+                params
+            })
+
+            if (res.data?.success) {
+                const { totalIncentive, orderCount, startDate, endDate } = res.data
+                setIncentiveStartDate(startDate)
+                setIncentiveEndDate(endDate)
+                setIncentiveInfo({ totalIncentive, orderCount, startDate, endDate })
+
+                if (autoApply) {
+                    setAllowancesList(prev => {
+                        const existingIdx = prev.findIndex(a => a.id === "incentive_orders" || a.name.toLowerCase().includes("incentive"))
+                        const incentiveItem = {
+                            id: "incentive_orders",
+                            name: `Incentive (${monthLabel} Orders)`,
+                            amount: totalIncentive
+                        }
+                        if (existingIdx !== -1) {
+                            const updated = [...prev]
+                            updated[existingIdx] = incentiveItem
+                            return updated
+                        } else if (totalIncentive > 0) {
+                            return [...prev, incentiveItem]
+                        }
+                        return prev
+                    })
+                    if (totalIncentive > 0) {
+                        toast.success(`⚡ Auto-fetched ₹${totalIncentive.toLocaleString('en-IN')} incentive from ${orderCount} order${orderCount > 1 ? 's' : ''}!`)
+                    }
+                }
+            }
+        } catch (e) {
+            console.error("Failed to fetch user incentive:", e)
+        } finally {
+            setIsFetchingIncentive(false)
+        }
+    }
+
+    // Quick set billing/payroll cycle presets
+    const applyIncentiveCycle = (cycleType) => {
+        if (!selectedSalaryUser) return
+        const pad = (n) => String(n).padStart(2, "0")
+        const monthIdx = MONTHS_LIST.indexOf(payMonth)
+        const yearNum = Number(payYear)
+
+        let startStr = ""
+        let endStr = ""
+
+        if (cycleType === "full_month") {
+            // 1st of month to last day of month (e.g., 01 Nov to 30 Nov)
+            startStr = `${yearNum}-${pad(monthIdx + 1)}-01`
+            const lastD = new Date(yearNum, monthIdx + 1, 0).getDate()
+            endStr = `${yearNum}-${pad(monthIdx + 1)}-${pad(lastD)}`
+        } else if (cycleType === "21_to_20") {
+            // 21st of previous month to 20th of current month
+            const prevMonthDate = new Date(yearNum, monthIdx - 1, 21)
+            startStr = `${prevMonthDate.getFullYear()}-${pad(prevMonthDate.getMonth() + 1)}-21`
+            endStr = `${yearNum}-${pad(monthIdx + 1)}-20`
+        } else if (cycleType === "26_to_25") {
+            // 26th of previous month to 25th of current month
+            const prevMonthDate = new Date(yearNum, monthIdx - 1, 26)
+            startStr = `${prevMonthDate.getFullYear()}-${pad(prevMonthDate.getMonth() + 1)}-26`
+            endStr = `${yearNum}-${pad(monthIdx + 1)}-25`
+        }
+
+        setIncentiveStartDate(startStr)
+        setIncentiveEndDate(endStr)
+        fetchUserIncentive(selectedSalaryUser, startStr, endStr, true, payMonth, payYear)
     }
 
     // Quick Add Allowance Chip
@@ -1390,8 +1500,18 @@ const UserManagement = ({ defaultTab }) => {
                                                 <select
                                                     value={payMonth}
                                                     onChange={(e) => {
-                                                        setPayMonth(e.target.value)
-                                                        setRemarksNote(`Salary released for ${e.target.value} ${payYear}`)
+                                                        const newM = e.target.value
+                                                        setPayMonth(newM)
+                                                        setRemarksNote(`Salary released for ${newM} ${payYear}`)
+                                                        const pad = (n) => String(n).padStart(2, "0")
+                                                        const mIdx = MONTHS_LIST.indexOf(newM)
+                                                        const y = Number(payYear)
+                                                        const sStr = `${y}-${pad(mIdx + 1)}-01`
+                                                        const lD = new Date(y, mIdx + 1, 0).getDate()
+                                                        const eStr = `${y}-${pad(mIdx + 1)}-${pad(lD)}`
+                                                        setIncentiveStartDate(sStr)
+                                                        setIncentiveEndDate(eStr)
+                                                        fetchUserIncentive(selectedSalaryUser, sStr, eStr, true, newM, payYear)
                                                     }}
                                                     className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500"
                                                 >
@@ -1405,8 +1525,18 @@ const UserManagement = ({ defaultTab }) => {
                                                 <select
                                                     value={payYear}
                                                     onChange={(e) => {
-                                                        setPayYear(e.target.value)
-                                                        setRemarksNote(`Salary released for ${payMonth} ${e.target.value}`)
+                                                        const newY = e.target.value
+                                                        setPayYear(newY)
+                                                        setRemarksNote(`Salary released for ${payMonth} ${newY}`)
+                                                        const pad = (n) => String(n).padStart(2, "0")
+                                                        const mIdx = MONTHS_LIST.indexOf(payMonth)
+                                                        const y = Number(newY)
+                                                        const sStr = `${y}-${pad(mIdx + 1)}-01`
+                                                        const lD = new Date(y, mIdx + 1, 0).getDate()
+                                                        const eStr = `${y}-${pad(mIdx + 1)}-${pad(lD)}`
+                                                        setIncentiveStartDate(sStr)
+                                                        setIncentiveEndDate(eStr)
+                                                        fetchUserIncentive(selectedSalaryUser, sStr, eStr, true, payMonth, newY)
                                                     }}
                                                     className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500"
                                                 >
@@ -1513,6 +1643,102 @@ const UserManagement = ({ defaultTab }) => {
                                                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500"
                                                     placeholder="50000"
                                                 />
+                                            </div>
+
+                                            {/* Incentive Auto-Fetch from Orders Card */}
+                                            <div className="bg-gradient-to-br from-amber-50 to-orange-50/70 border border-amber-200/90 rounded-2xl p-3.5 space-y-2.5 shadow-2xs">
+                                                <div className="flex items-center justify-between">
+                                                    <div className="flex items-center gap-2">
+                                                        <div className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center font-black shadow-xs shrink-0">
+                                                            <Sparkles className="w-4 h-4" />
+                                                        </div>
+                                                        <div>
+                                                            <h4 className="text-xs font-black text-amber-950 flex items-center gap-1.5">
+                                                                <span>Incentive Report Auto-Fetch</span>
+                                                                {incentiveInfo && (
+                                                                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold border border-emerald-300">
+                                                                        ₹{incentiveInfo.totalIncentive.toLocaleString("en-IN")}
+                                                                    </span>
+                                                                )}
+                                                            </h4>
+                                                            <p className="text-[10px] text-amber-700/90 font-medium">
+                                                                Auto-calculates order incentives for {selectedSalaryUser.name}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => fetchUserIncentive(selectedSalaryUser, incentiveStartDate, incentiveEndDate, true, payMonth, payYear)}
+                                                        disabled={isFetchingIncentive}
+                                                        className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
+                                                        title="Fetch incentives for the selected date range"
+                                                    >
+                                                        <RefreshCw className={`w-3.5 h-3.5 ${isFetchingIncentive ? "animate-spin" : ""}`} />
+                                                        <span>{isFetchingIncentive ? "Fetching..." : "Fetch"}</span>
+                                                    </button>
+                                                </div>
+
+                                                {/* Date Range & Presets */}
+                                                <div className="space-y-1.5 pt-1.5 border-t border-amber-200/60">
+                                                    <div className="flex items-center justify-between text-[10px] font-bold text-amber-900 flex-wrap gap-1">
+                                                        <span>Incentive Cycle:</span>
+                                                        <div className="flex items-center gap-1 flex-wrap">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => applyIncentiveCycle('full_month')}
+                                                                className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 transition-colors text-[10px] font-bold cursor-pointer"
+                                                                title="1st of month to end of month (e.g., 01 Nov to 30 Nov)"
+                                                            >
+                                                                Full Month (1st–End)
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => applyIncentiveCycle('21_to_20')}
+                                                                className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 transition-colors text-[10px] font-bold cursor-pointer"
+                                                                title="21st of previous month to 20th of current month"
+                                                            >
+                                                                21st–20th Cycle
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => applyIncentiveCycle('26_to_25')}
+                                                                className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 transition-colors text-[10px] font-bold cursor-pointer"
+                                                                title="26th of previous month to 25th of current month"
+                                                            >
+                                                                26th–25th Cycle
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        <div>
+                                                            <label className="block text-[9px] font-bold text-amber-800 uppercase mb-0.5">From Date</label>
+                                                            <input
+                                                                type="date"
+                                                                value={incentiveStartDate}
+                                                                onChange={(e) => setIncentiveStartDate(e.target.value)}
+                                                                className="w-full bg-white border border-amber-300 rounded-lg px-2 py-1 text-xs font-semibold text-gray-800 outline-none focus:ring-1 focus:ring-amber-500"
+                                                            />
+                                                        </div>
+                                                        <div>
+                                                            <label className="block text-[9px] font-bold text-amber-800 uppercase mb-0.5">To Date</label>
+                                                            <input
+                                                                type="date"
+                                                                value={incentiveEndDate}
+                                                                onChange={(e) => setIncentiveEndDate(e.target.value)}
+                                                                className="w-full bg-white border border-amber-300 rounded-lg px-2 py-1 text-xs font-semibold text-gray-800 outline-none focus:ring-1 focus:ring-amber-500"
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {incentiveInfo && (
+                                                    <div className="text-[11px] font-bold text-emerald-800 bg-white/90 border border-emerald-300 rounded-xl px-2.5 py-1.5 flex items-center justify-between shadow-2xs">
+                                                        <span>📦 {incentiveInfo.orderCount} Orders · ₹{incentiveInfo.totalIncentive.toLocaleString("en-IN")} Earned</span>
+                                                        <span className="text-[10px] text-emerald-600 font-extrabold uppercase">✓ Added to Allowances</span>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             <div className="space-y-2.5">
