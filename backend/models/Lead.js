@@ -4,14 +4,24 @@ const leadSchema = new mongoose.Schema({
   name: { type: String, default: 'Guest Lead', trim: true },
   phone: { type: String, required: true, trim: true },
   email: { type: String, default: '', trim: true },
+  company: { type: String, default: '', trim: true },
   source: { type: String, default: 'Admin Leads' },
+  channel: { 
+    type: String, 
+    enum: ['WhatsApp Message', 'WhatsApp Call', 'Phone Call', 'Website', 'Referral', 'Walk-in', 'Other'],
+    default: 'WhatsApp Message' 
+  },
+  pickupCity: { type: String, default: '', trim: true },
+  deliveryCity: { type: String, default: '', trim: true },
+  estimatedWeight: { type: String, default: '', trim: true },
+  estimatedValue: { type: Number, default: 0 },
   details: { type: Object, default: {} },
   notes: { type: String, default: '' },
 
-  // Admin Management Fields
+  // Admin Management & Follow-up Fields
   status: {
     type: String,
-    enum: ['New', 'Accepted', 'Converted', 'Not Converted'],
+    enum: ['New', 'Accepted', 'Contacted', 'Follow-up Scheduled', 'Quotation Sent', 'Converted', 'Not Converted'],
     default: 'New'
   },
   temperature: {
@@ -65,8 +75,50 @@ const leadSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
   }],
+
+  // Next Follow-up Scheduling
+  nextFollowUpDate: {
+    type: Date,
+    default: null
+  },
+  nextFollowUpNote: {
+    type: String,
+    default: ''
+  },
+  nextFollowUpReminderSent: {
+    type: Boolean,
+    default: false
+  },
+
+  // Last Follow-up Tracking
+  lastFollowUpDate: {
+    type: Date,
+    default: null
+  },
+  lastFollowUpBy: {
+    id: { type: mongoose.Schema.Types.ObjectId },
+    name: { type: String, default: '' },
+    role: { type: String, default: '' }
+  },
+  lastFollowUpSummary: {
+    type: String,
+    default: ''
+  },
+  lastFollowUpChannel: {
+    type: String,
+    default: ''
+  },
+
+  // WhatsApp-style Communication Feed & Remarks
   remarks: [{
+    type: { 
+      type: String, 
+      enum: ['note', 'call_incoming', 'call_outgoing', 'whatsapp_msg', 'whatsapp_call', 'email', 'status_change', 'meeting'], 
+      default: 'note' 
+    },
     text: { type: String, required: true, trim: true },
+    callDuration: { type: String, default: '' },
+    followUpDate: { type: Date, default: null },
     authorId: { type: mongoose.Schema.Types.ObjectId },
     authorModel: { type: String, enum: ['User', 'Admin'], default: 'User' },
     authorName: { type: String, default: 'Staff' },

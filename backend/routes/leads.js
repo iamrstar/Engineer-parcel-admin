@@ -4,6 +4,7 @@ const Lead = require('../models/Lead');
 const authMiddleware = require('../middleware/auth');
 const User = require('../models/User');
 const Admin = require('../models/Admin');
+const { sendFollowUpNotificationEmail } = require('../services/leadNotificationService');
 
 // Helper to extract active user/admin information safely
 const getActiveUser = (req) => {
@@ -72,6 +73,29 @@ router.get('/', authMiddleware, async (req, res) => {
     const myLeads = myLeadsRaw.map(formatLead);
     const allLeads = allLeadsRaw.map(formatLead);
 
+    // Compute follow-up counts
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const relevantLeads = active.isAdmin ? allLeads : myLeads;
+    let overdueCount = 0;
+    let dueTodayCount = 0;
+    let upcomingCount = 0;
+
+    relevantLeads.forEach(l => {
+      if (l.nextFollowUpDate && l.status !== 'Converted' && l.status !== 'Not Converted') {
+        const d = new Date(l.nextFollowUpDate);
+        if (d < startOfToday) {
+          overdueCount++;
+        } else if (d <= endOfToday) {
+          dueTodayCount++;
+        } else {
+          upcomingCount++;
+        }
+      }
+    });
+
     // Always fetch active staff list so Admin can assign leads
     const staffList = await User.find({ isActive: true })
       .select('_id name username role email')
@@ -85,7 +109,13 @@ router.get('/', authMiddleware, async (req, res) => {
       isAdmin: active.isAdmin,
       currentUserId: active._id,
       staffList,
-      staff: staffList
+      staff: staffList,
+      followUpCounts: {
+        overdue: overdueCount,
+        dueToday: dueTodayCount,
+        upcoming: upcomingCount,
+        totalScheduled: overdueCount + dueTodayCount + upcomingCount
+      }
     });
   } catch (error) {
     console.error('Error fetching leads:', error);
@@ -118,7 +148,22 @@ router.post('/', authMiddleware, async (req, res) => {
     const active = getActiveUser(req);
     if (!active) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
-    const { name, phone, email, notes, temperature } = req.body;
+    const { 
+      name, 
+      phone, 
+      email, 
+      company,
+      channel,
+      pickupCity,
+      deliveryCity,
+      estimatedWeight,
+      estimatedValue,
+      notes, 
+      temperature,
+      nextFollowUpDate,
+      nextFollowUpNote 
+    } = req.body;
+
     // Source should default to 'Admin Leads' when added from dashboard
     const source = (req.body.source && req.body.source.trim() !== '') ? req.body.source.trim() : 'Admin Leads';
 
@@ -132,6 +177,12 @@ router.post('/', authMiddleware, async (req, res) => {
       name: name.trim(),
       phone: phone.trim(),
       email: email ? email.trim() : '',
+      company: company ? company.trim() : '',
+      channel: channel || 'WhatsApp Message',
+      pickupCity: pickupCity ? pickupCity.trim() : '',
+      deliveryCity: deliveryCity ? deliveryCity.trim() : '',
+      estimatedWeight: estimatedWeight ? estimatedWeight.trim() : '',
+      estimatedValue: Number(estimatedValue) || 0,
       source: source || 'Admin Leads',
       notes: notes || '',
       temperature: temperature || 'None',
@@ -140,14 +191,21 @@ router.post('/', authMiddleware, async (req, res) => {
       createdByName: active.name
     };
 
+    if (nextFollowUpDate) {
+      leadData.nextFollowUpDate = new Date(nextFollowUpDate);
+      leadData.nextFollowUpNote = (nextFollowUpNote || '').trim();
+    }
+
     // If submitted by staff: auto-assign directly to this staff member
+    let assignedHandlerUser = null;
     if (isStaff) {
-      leadData.status = 'Accepted';
+      leadData.status = nextFollowUpDate ? 'Follow-up Scheduled' : 'Accepted';
       leadData.assignedTo = active._id;
       leadData.acceptedBy = active._id;
       leadData.acceptedByModel = active.model;
       leadData.acceptedByName = active.name;
       leadData.acceptedAt = new Date();
+      assignedHandlerUser = active;
     } else {
       // If submitted by Admin:
       // If admin selected a specific staff member in assignedTo
@@ -157,9 +215,10 @@ router.post('/', authMiddleware, async (req, res) => {
         const targetUser = await User.findById(targetUserId);
         if (targetUser) {
           targetName = targetUser.name || targetUser.username;
+          assignedHandlerUser = targetUser;
         }
 
-        leadData.status = 'Accepted';
+        leadData.status = nextFollowUpDate ? 'Follow-up Scheduled' : 'Accepted';
         leadData.assignedTo = targetUserId;
         leadData.acceptedBy = targetUserId;
         leadData.acceptedByModel = 'User';
@@ -172,8 +231,40 @@ router.post('/', authMiddleware, async (req, res) => {
       }
     }
 
+    // If an initial note was written, log it as the first remark
+    if (notes && notes.trim()) {
+      leadData.remarks = [{
+        type: channel === 'Phone Call' ? 'call_incoming' : channel.includes('WhatsApp') ? 'whatsapp_msg' : 'note',
+        text: `Initial Inquiry: ${notes.trim()}`,
+        authorId: active._id,
+        authorModel: active.model || 'User',
+        authorName: active.name || 'Staff Member',
+        authorRole: active.role || 'staff',
+        createdAt: new Date()
+      }];
+      leadData.lastFollowUpDate = new Date();
+      leadData.lastFollowUpBy = {
+        id: active._id,
+        name: active.name || 'Staff Member',
+        role: active.role || 'staff'
+      };
+      leadData.lastFollowUpSummary = notes.trim();
+      leadData.lastFollowUpChannel = channel || 'WhatsApp Message';
+    }
+
     const lead = new Lead(leadData);
     await lead.save();
+
+    // Trigger email alert if follow-up is scheduled and assigned
+    if (lead.nextFollowUpDate && assignedHandlerUser && assignedHandlerUser.email) {
+      sendFollowUpNotificationEmail({
+        handler: assignedHandlerUser,
+        lead,
+        followUpDate: lead.nextFollowUpDate,
+        followUpNote: lead.nextFollowUpNote || lead.notes,
+        loggedBy: active.name
+      }).catch(err => console.warn('Background email send error:', err.message));
+    }
 
     const io = req.app.get('socketio');
     if (io) {
@@ -368,6 +459,189 @@ router.put('/:id/status', authMiddleware, async (req, res) => {
     res.json({ success: true, lead });
   } catch (error) {
     console.error('Error updating lead status:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// Log a full follow-up interaction (call, whatsapp, note, meeting) + schedule next follow-up
+router.post('/:id/follow-up', authMiddleware, async (req, res) => {
+  try {
+    const active = getActiveUser(req);
+    if (!active) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const {
+      type, // 'call_incoming', 'call_outgoing', 'whatsapp_msg', 'whatsapp_call', 'note', 'meeting', 'email'
+      text, // Summary of discussion
+      callDuration,
+      nextFollowUpDate,
+      nextFollowUpNote,
+      status, // Optional status update: 'Contacted', 'Follow-up Scheduled', 'Quotation Sent', 'Converted', etc.
+      temperature, // Optional: 'Hot', 'Warm', 'Cold'
+      sendEmailNotification = true
+    } = req.body;
+
+    if (!text || !text.trim()) {
+      return res.status(400).json({ success: false, message: 'Follow-up summary / discussion notes are required' });
+    }
+
+    const lead = await Lead.findById(req.params.id);
+    if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
+
+    // Build the remark/activity item
+    const newRemark = {
+      type: type || 'note',
+      text: text.trim(),
+      callDuration: callDuration || '',
+      followUpDate: nextFollowUpDate ? new Date(nextFollowUpDate) : null,
+      authorId: active._id,
+      authorModel: active.model || 'User',
+      authorName: active.name || 'Staff Member',
+      authorRole: active.role || 'staff',
+      createdAt: new Date()
+    };
+
+    lead.remarks = lead.remarks || [];
+    lead.remarks.push(newRemark);
+
+    // Update last follow-up info
+    lead.lastFollowUpDate = new Date();
+    lead.lastFollowUpBy = {
+      id: active._id,
+      name: active.name || 'Staff Member',
+      role: active.role || 'staff'
+    };
+    lead.lastFollowUpSummary = text.trim();
+    lead.lastFollowUpChannel = type || 'note';
+
+    // If next follow-up is scheduled
+    if (nextFollowUpDate) {
+      lead.nextFollowUpDate = new Date(nextFollowUpDate);
+      lead.nextFollowUpNote = (nextFollowUpNote || '').trim();
+      lead.nextFollowUpReminderSent = false;
+      if (!status && lead.status !== 'Converted' && lead.status !== 'Not Converted') {
+        lead.status = 'Follow-up Scheduled';
+      }
+    }
+
+    // Optional status & temperature updates
+    if (status) lead.status = status;
+    if (temperature) lead.temperature = temperature;
+
+    // Auto-assign to current user if lead was unassigned/New
+    if (!lead.assignedTo) {
+      lead.assignedTo = active._id;
+      lead.assignedToModel = active.model || 'User';
+      lead.acceptedBy = active._id;
+      lead.acceptedByModel = active.model || 'User';
+      lead.acceptedByName = active.name;
+      lead.acceptedAt = new Date();
+      if (lead.status === 'New') lead.status = 'Accepted';
+    }
+
+    if (!lead.name) {
+      lead.name = lead.details?.name || 'Guest Lead';
+    }
+
+    await lead.save();
+
+    // Trigger personal email notification if next follow-up is scheduled
+    if (sendEmailNotification && lead.nextFollowUpDate && lead.assignedTo) {
+      try {
+        const handler = await User.findById(lead.assignedTo);
+        if (handler && handler.email) {
+          sendFollowUpNotificationEmail({
+            handler,
+            lead,
+            followUpDate: lead.nextFollowUpDate,
+            followUpNote: lead.nextFollowUpNote || text.trim(),
+            loggedBy: active.name
+          }).catch(err => console.warn('Background email send error:', err.message));
+        }
+      } catch (emailErr) {
+        console.warn('Error fetching handler for email alert:', emailErr.message);
+      }
+    }
+
+    const io = req.app.get('socketio');
+    if (io) {
+      io.emit('lead_follow_up_logged', {
+        leadId: lead._id,
+        remark: lead.remarks[lead.remarks.length - 1],
+        lastFollowUp: {
+          date: lead.lastFollowUpDate,
+          by: lead.lastFollowUpBy,
+          summary: lead.lastFollowUpSummary,
+          channel: lead.lastFollowUpChannel
+        },
+        nextFollowUpDate: lead.nextFollowUpDate,
+        status: lead.status
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Follow-up logged successfully',
+      lead,
+      remarks: lead.remarks
+    });
+  } catch (error) {
+    console.error('Error logging follow-up:', error);
+    res.status(500).json({ success: false, message: 'Server error logging follow-up' });
+  }
+});
+
+// Get due, overdue, and upcoming follow-ups
+router.get('/follow-ups/due', authMiddleware, async (req, res) => {
+  try {
+    const active = getActiveUser(req);
+    if (!active) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const query = {
+      nextFollowUpDate: { $ne: null },
+      status: { $nin: ['Converted', 'Not Converted'] }
+    };
+
+    if (!active.isAdmin) {
+      query.assignedTo = active._id;
+    }
+
+    const leads = await Lead.find(query)
+      .populate('assignedTo', 'name username email role')
+      .sort({ nextFollowUpDate: 1 });
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const overdue = [];
+    const dueToday = [];
+    const upcoming = [];
+
+    leads.forEach(l => {
+      const d = new Date(l.nextFollowUpDate);
+      if (d < startOfToday) {
+        overdue.push(l);
+      } else if (d <= endOfToday) {
+        dueToday.push(l);
+      } else {
+        upcoming.push(l);
+      }
+    });
+
+    res.json({
+      success: true,
+      overdue,
+      dueToday,
+      upcoming,
+      counts: {
+        overdue: overdue.length,
+        dueToday: dueToday.length,
+        upcoming: upcoming.length,
+        total: leads.length
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching due follow-ups:', error);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
