@@ -710,26 +710,75 @@ export default function Leads() {
   const NOV_20_START_MS = new Date('2026-11-19T18:30:00.000Z').getTime();
   const NOV_21_START_MS = new Date('2026-11-20T18:30:00.000Z').getTime();
 
-  const isNov20or21 = (createdAt) => {
-    if (!createdAt) return false;
+  // A lead is an Old Lead if admin explicitly marked isOldLead === true OR createdAt was before 20 Nov
+  const isLeadOld = (lead) => {
+    if (!lead) return true;
+    if (lead.isOldLead === true) return true;
+    const createdAt = lead.createdAt || lead;
+    if (!createdAt) return true;
     const t = new Date(createdAt).getTime();
-    if (isNaN(t)) return false;
-    return t >= NOV_20_START_MS;
+    if (isNaN(t)) return true;
+    return t < NOV_20_START_MS;
   };
 
-  const getLeadDateBadge = (createdAt) => {
-    if (!createdAt) return { label: 'Old Lead', badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
+  const isFreshLead = (lead) => !isLeadOld(lead);
+
+  const getLeadDateBadge = (leadOrCreatedAt) => {
+    const lead = typeof leadOrCreatedAt === 'object' && leadOrCreatedAt !== null ? leadOrCreatedAt : null;
+    const createdAt = lead ? lead.createdAt : leadOrCreatedAt;
+
+    if (lead && lead.isOldLead) {
+      return { label: '⚪ Old Lead', isOld: true, badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 font-bold' };
+    }
+
+    if (!createdAt) return { label: 'Old Lead', isOld: true, badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
     const t = new Date(createdAt).getTime();
-    if (isNaN(t)) return { label: 'Old Lead', badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
+    if (isNaN(t)) return { label: 'Old Lead', isOld: true, badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
 
     if (t >= NOV_21_START_MS) {
-      return { label: '🟢 Today (21 Nov)', badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300 font-extrabold shadow-2xs' };
+      return { label: '🟢 Today (21 Nov)', isOld: false, badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300 font-extrabold shadow-2xs' };
     } else if (t >= NOV_20_START_MS) {
-      return { label: '🟡 Yesterday (20 Nov)', badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 font-extrabold shadow-2xs' };
+      return { label: '🟡 Yesterday (20 Nov)', isOld: false, badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 font-extrabold shadow-2xs' };
     } else {
       const d = new Date(createdAt);
       const dateFormatted = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-      return { label: `⚪ Old Lead (${dateFormatted})`, badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
+      return { label: `⚪ Old Lead (${dateFormatted})`, isOld: true, badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
+    }
+  };
+
+  // Admin Option: Toggle lead between Old Lead (Archive) and Fresh Lead
+  const handleToggleOldLead = async (lead, targetOld) => {
+    if (!lead) return;
+    if (!isAdmin) {
+      toast.error('Only administrators can move leads between Fresh and Old Leads');
+      return;
+    }
+
+    const actionText = targetOld 
+      ? 'mark this lead as an Old Lead (move into Old Archive)' 
+      : 'restore this lead to the Fresh (20 & 21 Nov) active pipeline';
+
+    if (!window.confirm(`Are you sure you want to ${actionText}?`)) {
+      return;
+    }
+
+    try {
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/leads/${lead._id}/toggle-old`,
+        { isOldLead: targetOld },
+        getAuthHeaders()
+      );
+      if (res.data.success) {
+        toast.success(res.data.message || (targetOld ? 'Lead marked as Old Lead' : 'Lead restored as Fresh'));
+        if (selectedLeadForDrawer && selectedLeadForDrawer._id === lead._id) {
+          setSelectedLeadForDrawer(res.data.lead);
+        }
+        fetchLeads();
+        fetchReport();
+      }
+    } catch (err) {
+      console.error('Error toggling old lead status:', err);
+      toast.error(err.response?.data?.message || 'Failed to update old lead status');
     }
   };
 
@@ -737,14 +786,14 @@ export default function Leads() {
   const metrics = useMemo(() => {
     const allCombined = [...pendingLeads, ...allLeads];
     const totalAll = allCombined.length;
-    const freshCombined = allCombined.filter(l => isNov20or21(l.createdAt));
-    const oldCombined = allCombined.filter(l => !isNov20or21(l.createdAt));
+    const freshCombined = allCombined.filter(l => isFreshLead(l));
+    const oldCombined = allCombined.filter(l => isLeadOld(l));
 
-    const pendingFresh = pendingLeads.filter(l => isNov20or21(l.createdAt));
-    const pendingOld = pendingLeads.filter(l => !isNov20or21(l.createdAt));
+    const pendingFresh = pendingLeads.filter(l => isFreshLead(l));
+    const pendingOld = pendingLeads.filter(l => isLeadOld(l));
 
     const activeTotal = allLeads.filter(l => l.status !== 'Converted' && l.status !== 'Not Converted').length;
-    const activeFresh = allLeads.filter(l => isNov20or21(l.createdAt) && l.status !== 'Converted' && l.status !== 'Not Converted').length;
+    const activeFresh = allLeads.filter(l => isFreshLead(l) && l.status !== 'Converted' && l.status !== 'Not Converted').length;
 
     const convertedTotal = allLeads.filter(l => l.status === 'Converted').length;
     const lostTotal = allLeads.filter(l => l.status === 'Not Converted').length;
@@ -772,9 +821,9 @@ export default function Leads() {
 
     // Filter by viewScope
     if (viewScope === 'fresh_20_21') {
-      list = list.filter(l => isNov20or21(l.createdAt));
+      list = list.filter(l => isFreshLead(l));
     } else if (viewScope === 'old_leads') {
-      list = list.filter(l => !isNov20or21(l.createdAt));
+      list = list.filter(l => isLeadOld(l));
     } else if (viewScope === 'due_today_overdue' || viewScope === 'active_pipeline' || viewScope === 'converted') {
       return []; // In these specific active views, don't show pending list unless in pending_pool, fresh, or all_time
     }
@@ -817,9 +866,9 @@ export default function Leads() {
 
     // View scope filter
     if (viewScope === 'fresh_20_21') {
-      list = list.filter(l => isNov20or21(l.createdAt));
+      list = list.filter(l => isFreshLead(l));
     } else if (viewScope === 'old_leads') {
-      list = list.filter(l => !isNov20or21(l.createdAt));
+      list = list.filter(l => isLeadOld(l));
     } else if (viewScope === 'pending_pool') {
       return []; // Only pending inquiries shown
     } else if (viewScope === 'due_today_overdue') {
@@ -1415,7 +1464,7 @@ export default function Leads() {
             <div className="p-3 sm:p-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                 {filteredPendingLeads.map(lead => {
-                  const dateBadge = getLeadDateBadge(lead.createdAt);
+                  const dateBadge = getLeadDateBadge(lead);
                   return (
                     <div 
                       key={lead._id} 
@@ -1486,6 +1535,17 @@ export default function Leads() {
                         </button>
 
                         <div className="flex items-center gap-1 ml-auto">
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOldLead(lead, !isLeadOld(lead))}
+                              className="px-2 py-1 text-slate-600 hover:bg-slate-100 text-[11px] font-bold rounded-lg border border-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
+                              title={isLeadOld(lead) ? "Admin: Restore to Fresh 20-21 Nov pool" : "Admin: Make this an Old Lead"}
+                            >
+                              <Archive className="w-3 h-3 text-slate-500" />
+                              <span>{isLeadOld(lead) ? 'Fresh' : 'Make Old'}</span>
+                            </button>
+                          )}
                           <button
                             onClick={() => handleDecline(lead._id)}
                             className="px-2 py-1 text-rose-600 hover:bg-rose-50 text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
@@ -1617,7 +1677,7 @@ export default function Leads() {
                       (user.name && lead.acceptedByName && lead.acceptedByName.toLowerCase() === user.name.toLowerCase())
                     )
                   );
-                  const dateBadge = getLeadDateBadge(lead.createdAt);
+                  const dateBadge = getLeadDateBadge(lead);
 
                   return (
                     <div 
@@ -1716,6 +1776,22 @@ export default function Leads() {
                               >
                                 <ArrowRightLeft className="w-2.5 h-2.5 text-slate-500" />
                                 <span>Move</span>
+                              </button>
+                            )}
+
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleOldLead(lead, !isLeadOld(lead))}
+                                className={`px-1.5 py-0.5 text-[10px] font-bold rounded border transition-colors flex items-center gap-0.5 cursor-pointer ${
+                                  isLeadOld(lead)
+                                    ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                                }`}
+                                title={isLeadOld(lead) ? "Admin: Restore to Fresh 20-21 Nov Pipeline" : "Admin: Make this an Old Lead (Move to Archive)"}
+                              >
+                                <Archive className="w-2.5 h-2.5" />
+                                <span>{isLeadOld(lead) ? 'Make Fresh' : 'Make Old'}</span>
                               </button>
                             )}
                           </div>

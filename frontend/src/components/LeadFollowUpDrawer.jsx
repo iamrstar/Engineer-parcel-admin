@@ -28,7 +28,8 @@ import {
   PhoneOutgoing,
   FileText,
   UserCheck,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Archive
 } from 'lucide-react';
 
 const formatDateTime = (dateStr) => {
@@ -104,6 +105,7 @@ export default function LeadFollowUpDrawer({
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isTakingInitiative, setIsTakingInitiative] = useState(false);
   const [takeOverOwnership, setTakeOverOwnership] = useState(false);
+  const [isTogglingOld, setIsTogglingOld] = useState(false);
 
   // Check if the current user is already the primary handler
   const isCurrentHandler = Boolean(
@@ -316,6 +318,34 @@ export default function LeadFollowUpDrawer({
     }
   };
 
+  // Admin Option: Toggle Old Lead (Archive) / Fresh Lead
+  const handleToggleOldLead = async () => {
+    if (!isAdmin) return;
+    const targetOld = !Boolean(lead.isOldLead);
+    const confirmMsg = targetOld 
+      ? 'Move this customer lead to the Old Leads Archive?' 
+      : 'Restore this customer lead back to the Fresh (20 & 21 Nov) active pipeline?';
+    if (!window.confirm(confirmMsg)) return;
+
+    try {
+      setIsTogglingOld(true);
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/leads/${lead._id}/toggle-old`,
+        { isOldLead: targetOld },
+        getAuthHeaders()
+      );
+      if (res.data.success) {
+        toast.success(res.data.message || (targetOld ? 'Lead marked as Old Lead' : 'Lead restored as Fresh Lead'));
+        if (onLeadUpdated) onLeadUpdated(res.data.lead);
+      }
+    } catch (err) {
+      console.error('Error toggling old lead status:', err);
+      toast.error(err.response?.data?.message || 'Failed to update lead');
+    } finally {
+      setIsTogglingOld(false);
+    }
+  };
+
   const cleanPhone = (lead.phone || '').replace(/\D/g, '');
   const waPhone = cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone}`;
   const whatsappUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
@@ -509,6 +539,24 @@ export default function LeadFollowUpDrawer({
                   <Snowflake className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              {/* Admin Old Lead Toggle Button */}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleToggleOldLead}
+                  disabled={isTogglingOld}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs ${
+                    lead.isOldLead
+                      ? 'bg-amber-400 hover:bg-amber-300 text-amber-950 font-black'
+                      : 'bg-black/30 hover:bg-black/50 text-white/90 border border-white/20'
+                  }`}
+                  title={lead.isOldLead ? "Admin: Restore to Fresh 20-21 Nov Active Leads" : "Admin: Make this an Old Lead (Move to Archive)"}
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>{lead.isOldLead ? 'Restore Fresh' : 'Make Old Lead'}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

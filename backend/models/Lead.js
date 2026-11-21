@@ -76,6 +76,20 @@ const leadSchema = new mongoose.Schema({
     ref: 'User'
   }],
 
+  // Old Lead / Archive toggle
+  isOldLead: {
+    type: Boolean,
+    default: false
+  },
+  markedOldAt: {
+    type: Date,
+    default: null
+  },
+  markedOldBy: {
+    type: String,
+    default: ''
+  },
+
   // Next Follow-up Scheduling
   nextFollowUpDate: {
     type: Date,
@@ -113,7 +127,7 @@ const leadSchema = new mongoose.Schema({
   remarks: [{
     type: { 
       type: String, 
-      enum: ['note', 'call_incoming', 'call_outgoing', 'whatsapp_msg', 'whatsapp_call', 'email', 'status_change', 'meeting', 'transfer'], 
+      enum: ['note', 'call_incoming', 'call_outgoing', 'whatsapp_msg', 'whatsapp_call', 'email', 'status_change', 'meeting', 'transfer', 'archive_toggle'], 
       default: 'note' 
     },
     text: { type: String, required: true, trim: true },

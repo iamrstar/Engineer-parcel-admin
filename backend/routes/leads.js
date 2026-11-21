@@ -470,6 +470,78 @@ router.put('/:id/take-initiative', authMiddleware, async (req, res) => {
   }
 });
 
+// Toggle Old Lead / Archive status (Admin only)
+router.put('/:id/toggle-old', authMiddleware, async (req, res) => {
+  try {
+    const active = getActiveUser(req);
+    if (!active) return res.status(401).json({ success: false, message: 'Unauthorized' });
+    if (!active.isAdmin) {
+      return res.status(403).json({ success: false, message: 'Only administrators can mark leads as old or fresh' });
+    }
+
+    const lead = await Lead.findById(req.params.id)
+      .populate('assignedTo', 'name username email role')
+      .populate('acceptedBy', 'name username email role');
+    if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
+
+    // Determine target state
+    const targetOld = req.body.isOldLead !== undefined ? Boolean(req.body.isOldLead) : !Boolean(lead.isOldLead);
+
+    lead.isOldLead = targetOld;
+    if (targetOld) {
+      lead.markedOldAt = new Date();
+      lead.markedOldBy = active.name;
+    } else {
+      lead.markedOldAt = null;
+      lead.markedOldBy = '';
+    }
+
+    if (!lead.name) {
+      lead.name = lead.details?.name || 'Guest Lead';
+    }
+
+    lead.remarks = lead.remarks || [];
+    lead.remarks.push({
+      type: 'archive_toggle',
+      text: targetOld 
+        ? `${active.name} (Admin) marked this lead as an Old Lead (Archived).` 
+        : `${active.name} (Admin) restored this lead to Fresh Leads (20 & 21 Nov Pipeline).`,
+      authorId: active._id,
+      authorModel: active.model || 'User',
+      authorName: active.name,
+      authorRole: active.role || 'admin',
+      createdAt: new Date()
+    });
+
+    await lead.save();
+
+    const populatedLead = await Lead.findById(lead._id)
+      .populate('assignedTo', 'name username email role')
+      .populate('acceptedBy', 'name username email role');
+
+    const io = req.app.get('socketio');
+    if (io) {
+      io.emit('lead_status_changed', {
+        leadId: lead._id,
+        lead: populatedLead
+      });
+      io.emit('lead_follow_up_logged', {
+        leadId: lead._id,
+        lead: populatedLead
+      });
+    }
+
+    res.json({
+      success: true,
+      message: targetOld ? 'Lead marked as Old Lead (Archived)' : 'Lead restored as Fresh Lead',
+      lead: populatedLead
+    });
+  } catch (error) {
+    console.error('Error toggling old lead status:', error);
+    res.status(500).json({ success: false, message: error.message || 'Server error toggling old lead status' });
+  }
+});
+
 // Decline a lead
 router.put('/:id/decline', authMiddleware, async (req, res) => {
   try {
