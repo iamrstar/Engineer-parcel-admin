@@ -851,12 +851,16 @@ export default function Leads() {
   // Group accepted leads by staff member for quick filtering & transparency
   const staffBreakdown = useMemo(() => {
     const counts = {};
-    allLeads.forEach(l => {
+    const targetList = (viewScope === 'fresh_20_21' || viewScope === 'active_pipeline' || viewScope === 'due_today_overdue' || viewScope === 'converted')
+      ? allLeads.filter(l => isFreshLead(l))
+      : (viewScope === 'old_leads' ? allLeads.filter(l => isLeadOld(l)) : allLeads);
+
+    targetList.forEach(l => {
       const name = l.acceptedByName || l.assignedTo?.name || l.assignedTo?.username || 'Staff Member';
       counts[name] = (counts[name] || 0) + 1;
     });
     return Object.entries(counts).map(([name, count]) => ({ name, count }));
-  }, [allLeads]);
+  }, [allLeads, viewScope]);
 
   // Filter active/team leads based on viewScope, filters, and search
   const displayedActiveLeads = useMemo(() => {
@@ -866,7 +870,7 @@ export default function Leads() {
       ? myLeads 
       : (viewScope === 'old_leads' || viewScope === 'all_time' ? [...allLeads, ...oldPending] : allLeads);
 
-    // View scope filter
+    // View scope filter: IN PIPELINE AND ACTIVE QUEUES, SEND OLD LEADS TO OLD LEADS ARCHIVE!
     if (viewScope === 'fresh_20_21') {
       list = list.filter(l => isFreshLead(l));
     } else if (viewScope === 'old_leads') {
@@ -876,11 +880,13 @@ export default function Leads() {
     } else if (viewScope === 'due_today_overdue') {
       const now = new Date();
       const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-      list = list.filter(l => l.nextFollowUpDate && new Date(l.nextFollowUpDate) <= endOfToday && l.status !== 'Converted' && l.status !== 'Not Converted');
+      // Strictly fresh leads for active today/overdue queues
+      list = list.filter(l => isFreshLead(l) && l.nextFollowUpDate && new Date(l.nextFollowUpDate) <= endOfToday && l.status !== 'Converted' && l.status !== 'Not Converted');
     } else if (viewScope === 'active_pipeline') {
-      list = list.filter(l => l.status !== 'Converted' && l.status !== 'Not Converted');
+      // In pipeline, send old leads to old leads archive: show strictly fresh leads in follow-up
+      list = list.filter(l => isFreshLead(l) && l.status !== 'Converted' && l.status !== 'Not Converted');
     } else if (viewScope === 'converted') {
-      list = list.filter(l => l.status === 'Converted');
+      list = list.filter(l => isFreshLead(l) && l.status === 'Converted');
     }
 
     // Follow-up timing filter (Overdue, Due Today, Upcoming)
@@ -1295,7 +1301,7 @@ export default function Leads() {
             <Users className="w-3.5 h-3.5" />
             <span>👥 In Follow-Up</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'active_pipeline' ? 'bg-purple-800 text-white' : 'bg-purple-100 text-purple-800'}`}>
-              {metrics.activeTotal}
+              {metrics.activeFresh}
             </span>
           </button>
 
@@ -1585,6 +1591,7 @@ export default function Leads() {
                      viewScope === 'old_leads' ? '📁 Old Leads Archive (Pre-20 Nov)' :
                      viewScope === 'pending_pool' ? '📥 Pending Pool' :
                      viewScope === 'due_today_overdue' ? '⏰ Due Today & Overdue Follow-ups' :
+                     viewScope === 'active_pipeline' ? '👥 Active Pipeline (Fresh In Follow-Up)' :
                      viewScope === 'converted' ? '🎯 Converted Leads (Won Deals)' :
                      '🌐 All Team Records'}
                   </span>
@@ -1593,8 +1600,10 @@ export default function Leads() {
                   </span>
                 </h2>
                 <p className="text-[11px] text-slate-500 font-medium">
-                  {viewScope === 'fresh_20_21' 
-                    ? 'Showing leads from 20 Nov and 21 Nov. Older leads are stored in Old Leads Archive.'
+                  {viewScope === 'fresh_20_21' || viewScope === 'active_pipeline'
+                    ? 'Showing fresh active leads from 20 Nov & 21 Nov. All older pre-20 Nov leads are archived in Old Leads.'
+                    : viewScope === 'old_leads'
+                    ? 'Historical leads recorded before 20 Nov 2026.'
                     : 'Leads currently in pipeline or archives.'}
                 </p>
               </div>
@@ -1612,7 +1621,9 @@ export default function Leads() {
               >
                 <span>All Team Leads</span>
                 <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'all' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-300 text-slate-700'}`}>
-                  {allLeads.length}
+                  {(viewScope === 'fresh_20_21' || viewScope === 'active_pipeline' || viewScope === 'due_today_overdue')
+                    ? allLeads.filter(l => isFreshLead(l)).length
+                    : (viewScope === 'old_leads' ? metrics.oldTotal : allLeads.length)}
                 </span>
               </button>
 
@@ -1626,7 +1637,9 @@ export default function Leads() {
               >
                 <span>My Leads</span>
                 <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === 'my' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-300 text-slate-700'}`}>
-                  {myLeads.length}
+                  {(viewScope === 'fresh_20_21' || viewScope === 'active_pipeline' || viewScope === 'due_today_overdue')
+                    ? myLeads.filter(l => isFreshLead(l)).length
+                    : (viewScope === 'old_leads' ? myLeads.filter(l => isLeadOld(l)).length : myLeads.length)}
                 </span>
               </button>
             </div>
