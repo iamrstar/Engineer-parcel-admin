@@ -792,11 +792,30 @@ export default function Leads() {
     const pendingFresh = pendingLeads.filter(l => isFreshLead(l));
     const pendingOld = pendingLeads.filter(l => isLeadOld(l));
 
-    const activeTotal = allLeads.filter(l => l.status !== 'Converted' && l.status !== 'Not Converted').length;
+    // Fresh active pipeline leads (20 & 21 Nov)
+    const activeTotalAllTime = allLeads.filter(l => l.status !== 'Converted' && l.status !== 'Not Converted').length;
     const activeFresh = allLeads.filter(l => isFreshLead(l) && l.status !== 'Converted' && l.status !== 'Not Converted').length;
 
-    const convertedTotal = allLeads.filter(l => l.status === 'Converted').length;
+    const convertedTotalAllTime = allLeads.filter(l => l.status === 'Converted').length;
+    const convertedFresh = allLeads.filter(l => isFreshLead(l) && l.status === 'Converted').length;
     const lostTotal = allLeads.filter(l => l.status === 'Not Converted').length;
+
+    // Fresh follow-up timing
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    let freshDueToday = 0;
+    let freshOverdue = 0;
+    let freshUpcoming = 0;
+
+    allLeads.filter(l => isFreshLead(l) && l.status !== 'Converted' && l.status !== 'Not Converted').forEach(l => {
+      if (l.nextFollowUpDate) {
+        const d = new Date(l.nextFollowUpDate);
+        if (d < startOfToday) freshOverdue++;
+        else if (d <= endOfToday) freshDueToday++;
+        else freshUpcoming++;
+      }
+    });
 
     return {
       totalAll,
@@ -805,12 +824,14 @@ export default function Leads() {
       pendingTotal: pendingFresh.length,
       pendingFresh: pendingFresh.length,
       pendingOld: pendingOld.length,
-      activeTotal,
+      activeTotal: activeFresh, // Pipeline is strictly 0 when there are no fresh leads!
       activeFresh,
-      dueTodayTotal: followUpCounts.dueToday,
-      overdueTotal: followUpCounts.overdue,
-      upcomingTotal: followUpCounts.upcoming,
-      convertedTotal,
+      activeTotalAllTime,
+      dueTodayTotal: freshDueToday,
+      overdueTotal: freshOverdue,
+      upcomingTotal: freshUpcoming,
+      convertedTotal: convertedFresh,
+      convertedTotalAllTime,
       lostTotal
     };
   }, [pendingLeads, allLeads, followUpCounts]);
@@ -1654,17 +1675,21 @@ export default function Leads() {
                 <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center font-bold">
                   <Archive className="w-5 h-5" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-800">No leads found in this view</h3>
+                <h3 className="text-sm font-bold text-slate-800">
+                  {viewScope === 'fresh_20_21' || viewScope === 'active_pipeline'
+                    ? 'Pipeline is clear (0 active leads for 20 & 21 Nov)'
+                    : 'No leads found in this view'}
+                </h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  {viewScope === 'fresh_20_21' 
-                    ? 'No leads recorded for 20 Nov or 21 Nov yet, or they have been filtered. You can check the Old Leads Archive or view All Records.'
+                  {viewScope === 'fresh_20_21' || viewScope === 'active_pipeline'
+                    ? 'All historical pre-20 Nov leads have been moved to the Old Leads Archive. Fresh leads will appear here as they arrive.'
                     : 'Try resetting your search or filter options.'}
                 </p>
                 <div className="flex items-center justify-center gap-2 pt-1">
-                  {viewScope === 'fresh_20_21' && metrics.oldTotal > 0 && (
+                  {(viewScope === 'fresh_20_21' || viewScope === 'active_pipeline') && metrics.oldTotal > 0 && (
                     <button
                       onClick={() => setViewScope('old_leads')}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs"
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer"
                     >
                       View Old Leads Archive ({metrics.oldTotal})
                     </button>
