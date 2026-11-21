@@ -912,27 +912,27 @@ export default function Leads() {
   };
 
   return (
-    <div className="p-4 sm:p-6 bg-slate-50 min-h-screen">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4.5 bg-slate-50 min-h-screen">
+      <div className="max-w-[1700px] mx-auto space-y-3.5">
 
         {/* TOP HEADER: Operations Deck Title & Active Work Window */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs">
           <div>
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white rounded-2xl flex items-center justify-center font-black shadow-md shadow-indigo-200">
-                <Users className="h-6 w-6" />
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white rounded-xl flex items-center justify-center font-black shadow-sm shadow-indigo-200 shrink-0">
+                <Users className="h-5 w-5" />
               </div>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                  <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
                     Lead Management & Follow-Up Deck
                   </h1>
-                  <span className="px-2.5 py-0.5 bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-full text-xs font-black flex items-center gap-1 shadow-2xs">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Active Window: 20 Nov & 21 Nov
+                  <span className="px-2 py-0.5 bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-full text-[10px] font-black flex items-center gap-1 shadow-2xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    20 & 21 Nov Window
                   </span>
                 </div>
-                <p className="text-slate-500 text-xs sm:text-sm mt-0.5 font-medium">
+                <p className="text-slate-500 text-xs mt-0.5 font-medium">
                   {isAdmin 
                     ? 'Track inquiries, assign follow-ups, claim initiative, and close deals in real-time.' 
                     : 'Manage customer inquiries, view discussion logs, and claim leads to follow up.'}
@@ -941,22 +941,22 @@ export default function Leads() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => fetchLeads(true)}
               disabled={isRefreshing}
-              className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all shadow-xs flex items-center gap-2 text-xs font-bold cursor-pointer"
+              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-all shadow-2xs flex items-center gap-1.5 text-xs font-bold cursor-pointer"
               title="Refresh Leads"
             >
-              <RotateCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin text-indigo-600' : ''}`} />
+              <RotateCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-indigo-600' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
             <button
               onClick={() => setIsAddModalOpen(true)}
-              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black shadow-md shadow-indigo-200 transition-all active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-black shadow-sm shadow-indigo-200 transition-all active:scale-95 cursor-pointer"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" />
               <span>Add Lead</span>
             </button>
           </div>
@@ -969,46 +969,46 @@ export default function Leads() {
               setViewScope('due_today_overdue');
               setFollowUpFilter('overdue');
             }}
-            className="p-4 bg-gradient-to-r from-rose-500 via-rose-600 to-red-700 text-white rounded-2xl shadow-lg flex items-center justify-between gap-4 cursor-pointer hover:shadow-xl transition-all"
+            className="p-3 bg-gradient-to-r from-rose-500 via-rose-600 to-red-700 text-white rounded-xl shadow-md flex items-center justify-between gap-3 cursor-pointer hover:shadow-lg transition-all"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center font-black animate-bounce">
-                <AlertTriangle className="w-5 h-5 text-white" />
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-md flex items-center justify-center font-black animate-bounce shrink-0">
+                <AlertTriangle className="w-4 h-4 text-white" />
               </div>
               <div>
-                <h4 className="font-black text-sm">
+                <h4 className="font-black text-xs sm:text-sm">
                   Action Required: {metrics.overdueTotal} Overdue Follow-up Call{metrics.overdueTotal > 1 ? 's' : ''}!
                 </h4>
-                <p className="text-xs text-rose-100 mt-0.5 font-medium">
-                  These customer follow-ups were scheduled before today. Click here to review and take action now.
+                <p className="text-[11px] text-rose-100 font-medium">
+                  Customer follow-ups scheduled before today need immediate action.
                 </p>
               </div>
             </div>
-            <span className="px-3.5 py-1.5 bg-white text-rose-700 rounded-xl font-black text-xs shrink-0 shadow-xs">
-              Review Overdue ({metrics.overdueTotal}) &rarr;
+            <span className="px-2.5 py-1 bg-white text-rose-700 rounded-lg font-black text-xs shrink-0 shadow-2xs">
+              Review ({metrics.overdueTotal}) &rarr;
             </span>
           </div>
         )}
 
-        {/* COMPREHENSIVE KPI DASHBOARD METRICS: ALL NUMBERS DISPLAYED */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+        {/* COMPREHENSIVE KPI DASHBOARD METRICS: COMPACT DECK */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
           {/* 1. Fresh Leads (20-21 Nov) */}
           <div 
             onClick={() => { setViewScope('fresh_20_21'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
               viewScope === 'fresh_20_21'
-                ? 'bg-gradient-to-br from-indigo-600 to-indigo-700 text-white border-indigo-600 shadow-md ring-2 ring-indigo-500/30'
-                : 'bg-white hover:border-indigo-300 border-slate-200'
+                ? 'bg-gradient-to-br from-indigo-600 to-indigo-700 text-white border-indigo-600 shadow-sm ring-2 ring-indigo-500/30'
+                : 'bg-white hover:border-indigo-300 border-slate-200 shadow-2xs'
             }`}
             title="Leads created on 20 Nov or 21 Nov"
           >
             <div className="flex items-center justify-center gap-1">
-              <Sparkles className={`w-3.5 h-3.5 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-600'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-wider ${viewScope === 'fresh_20_21' ? 'text-indigo-100' : 'text-slate-500'}`}>
+              <Sparkles className={`w-3 h-3 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-600'}`} />
+              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'fresh_20_21' ? 'text-indigo-100' : 'text-slate-500'}`}>
                 20 & 21 Nov
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-700'}`}>
+            <p className={`text-xl font-black my-0.5 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-700'}`}>
               {metrics.freshTotal}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'fresh_20_21' ? 'text-indigo-200' : 'text-slate-400'}`}>
@@ -1019,23 +1019,23 @@ export default function Leads() {
           {/* 2. Pending Inquiries */}
           <div 
             onClick={() => { setViewScope('pending_pool'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between relative ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between relative ${
               viewScope === 'pending_pool'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-md ring-2 ring-blue-500/30'
-                : 'bg-white hover:border-blue-300 border-slate-200'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-500/30'
+                : 'bg-white hover:border-blue-300 border-slate-200 shadow-2xs'
             }`}
             title="New unassigned inquiries waiting to be accepted"
           >
             {metrics.pendingTotal > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-blue-500 animate-ping" />
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-blue-500 animate-ping" />
             )}
             <div className="flex items-center justify-center gap-1">
-              <Inbox className={`w-3.5 h-3.5 ${viewScope === 'pending_pool' ? 'text-white' : 'text-blue-600'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-wider ${viewScope === 'pending_pool' ? 'text-blue-100' : 'text-slate-500'}`}>
+              <Inbox className={`w-3 h-3 ${viewScope === 'pending_pool' ? 'text-white' : 'text-blue-600'}`} />
+              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'pending_pool' ? 'text-blue-100' : 'text-slate-500'}`}>
                 Pending
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${viewScope === 'pending_pool' ? 'text-white' : 'text-blue-700'}`}>
+            <p className={`text-xl font-black my-0.5 ${viewScope === 'pending_pool' ? 'text-white' : 'text-blue-700'}`}>
               {metrics.pendingTotal}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'pending_pool' ? 'text-blue-200' : 'text-blue-600/80'}`}>
@@ -1046,20 +1046,20 @@ export default function Leads() {
           {/* 3. In Follow-Up */}
           <div 
             onClick={() => { setViewScope('active_pipeline'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
               viewScope === 'active_pipeline'
-                ? 'bg-purple-600 text-white border-purple-600 shadow-md ring-2 ring-purple-500/30'
-                : 'bg-white hover:border-purple-300 border-slate-200'
+                ? 'bg-purple-600 text-white border-purple-600 shadow-sm ring-2 ring-purple-500/30'
+                : 'bg-white hover:border-purple-300 border-slate-200 shadow-2xs'
             }`}
             title="Leads in progress with staff"
           >
             <div className="flex items-center justify-center gap-1">
-              <Users className={`w-3.5 h-3.5 ${viewScope === 'active_pipeline' ? 'text-white' : 'text-purple-600'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-wider ${viewScope === 'active_pipeline' ? 'text-purple-100' : 'text-slate-500'}`}>
+              <Users className={`w-3 h-3 ${viewScope === 'active_pipeline' ? 'text-white' : 'text-purple-600'}`} />
+              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'active_pipeline' ? 'text-purple-100' : 'text-slate-500'}`}>
                 In Pipeline
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${viewScope === 'active_pipeline' ? 'text-white' : 'text-purple-700'}`}>
+            <p className={`text-xl font-black my-0.5 ${viewScope === 'active_pipeline' ? 'text-white' : 'text-purple-700'}`}>
               {metrics.activeTotal}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'active_pipeline' ? 'text-purple-200' : 'text-purple-600/80'}`}>
@@ -1070,20 +1070,20 @@ export default function Leads() {
           {/* 4. Overdue Calls */}
           <div 
             onClick={() => { setViewScope('due_today_overdue'); setFollowUpFilter('overdue'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
               followUpFilter === 'overdue' || (viewScope === 'due_today_overdue' && metrics.overdueTotal > 0)
-                ? 'bg-rose-600 text-white border-rose-600 shadow-md ring-2 ring-rose-500/30'
-                : 'bg-white hover:border-rose-300 border-slate-200'
+                ? 'bg-rose-600 text-white border-rose-600 shadow-sm ring-2 ring-rose-500/30'
+                : 'bg-white hover:border-rose-300 border-slate-200 shadow-2xs'
             }`}
             title="Overdue follow-up calls"
           >
             <div className="flex items-center justify-center gap-1">
-              <AlertTriangle className={`w-3.5 h-3.5 ${followUpFilter === 'overdue' ? 'text-white' : 'text-rose-500'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-wider ${followUpFilter === 'overdue' ? 'text-rose-100' : 'text-slate-500'}`}>
+              <AlertTriangle className={`w-3 h-3 ${followUpFilter === 'overdue' ? 'text-white' : 'text-rose-500'}`} />
+              <span className={`text-[9px] font-black uppercase tracking-wider ${followUpFilter === 'overdue' ? 'text-rose-100' : 'text-slate-500'}`}>
                 Overdue
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${followUpFilter === 'overdue' ? 'text-white' : 'text-rose-600'}`}>
+            <p className={`text-xl font-black my-0.5 ${followUpFilter === 'overdue' ? 'text-white' : 'text-rose-600'}`}>
               {metrics.overdueTotal}
             </p>
             <span className={`text-[9px] font-bold ${followUpFilter === 'overdue' ? 'text-rose-200' : 'text-rose-600/80'}`}>
@@ -1094,44 +1094,44 @@ export default function Leads() {
           {/* 5. Due Today */}
           <div 
             onClick={() => { setViewScope('due_today_overdue'); setFollowUpFilter('due_today'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
               followUpFilter === 'due_today'
-                ? 'bg-amber-500 text-white border-amber-500 shadow-md ring-2 ring-amber-500/30'
-                : 'bg-white hover:border-amber-300 border-slate-200'
+                ? 'bg-amber-500 text-white border-amber-500 shadow-sm ring-2 ring-amber-500/30'
+                : 'bg-white hover:border-amber-300 border-slate-200 shadow-2xs'
             }`}
             title="Follow-ups scheduled for today"
           >
             <div className="flex items-center justify-center gap-1">
-              <Clock className={`w-3.5 h-3.5 ${followUpFilter === 'due_today' ? 'text-white' : 'text-amber-500'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-wider ${followUpFilter === 'due_today' ? 'text-amber-100' : 'text-slate-500'}`}>
+              <Clock className={`w-3 h-3 ${followUpFilter === 'due_today' ? 'text-white' : 'text-amber-500'}`} />
+              <span className={`text-[9px] font-black uppercase tracking-wider ${followUpFilter === 'due_today' ? 'text-amber-100' : 'text-slate-500'}`}>
                 Due Today
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${followUpFilter === 'due_today' ? 'text-white' : 'text-amber-600'}`}>
+            <p className={`text-xl font-black my-0.5 ${followUpFilter === 'due_today' ? 'text-white' : 'text-amber-600'}`}>
               {metrics.dueTodayTotal}
             </p>
             <span className={`text-[9px] font-bold ${followUpFilter === 'due_today' ? 'text-amber-200' : 'text-amber-600/80'}`}>
-              Today callbacks
+              Callbacks
             </span>
           </div>
 
           {/* 6. Converted (Won) */}
           <div 
             onClick={() => { setViewScope('converted'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
               viewScope === 'converted'
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-md ring-2 ring-emerald-500/30'
-                : 'bg-white hover:border-emerald-300 border-slate-200'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-500/30'
+                : 'bg-white hover:border-emerald-300 border-slate-200 shadow-2xs'
             }`}
             title="Deals Won & Converted"
           >
             <div className="flex items-center justify-center gap-1">
-              <CheckCircle2 className={`w-3.5 h-3.5 ${viewScope === 'converted' ? 'text-white' : 'text-emerald-500'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-wider ${viewScope === 'converted' ? 'text-emerald-100' : 'text-slate-500'}`}>
+              <CheckCircle2 className={`w-3 h-3 ${viewScope === 'converted' ? 'text-white' : 'text-emerald-500'}`} />
+              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'converted' ? 'text-emerald-100' : 'text-slate-500'}`}>
                 Converted
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${viewScope === 'converted' ? 'text-white' : 'text-emerald-600'}`}>
+            <p className={`text-xl font-black my-0.5 ${viewScope === 'converted' ? 'text-white' : 'text-emerald-600'}`}>
               {metrics.convertedTotal}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'converted' ? 'text-emerald-200' : 'text-emerald-600/80'}`}>
@@ -1142,20 +1142,20 @@ export default function Leads() {
           {/* 7. Old Leads Archive */}
           <div 
             onClick={() => { setViewScope('old_leads'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
               viewScope === 'old_leads'
-                ? 'bg-slate-700 text-white border-slate-700 shadow-md ring-2 ring-slate-500/30'
-                : 'bg-white hover:border-slate-400 border-slate-200'
+                ? 'bg-slate-700 text-white border-slate-700 shadow-sm ring-2 ring-slate-500/30'
+                : 'bg-white hover:border-slate-400 border-slate-200 shadow-2xs'
             }`}
             title="Leads created before 20 Nov 2026"
           >
             <div className="flex items-center justify-center gap-1">
-              <Archive className={`w-3.5 h-3.5 ${viewScope === 'old_leads' ? 'text-white' : 'text-slate-500'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-wider ${viewScope === 'old_leads' ? 'text-slate-200' : 'text-slate-500'}`}>
+              <Archive className={`w-3 h-3 ${viewScope === 'old_leads' ? 'text-white' : 'text-slate-500'}`} />
+              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'old_leads' ? 'text-slate-200' : 'text-slate-500'}`}>
                 Old Leads
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${viewScope === 'old_leads' ? 'text-white' : 'text-slate-700'}`}>
+            <p className={`text-xl font-black my-0.5 ${viewScope === 'old_leads' ? 'text-white' : 'text-slate-700'}`}>
               {metrics.oldTotal}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'old_leads' ? 'text-slate-300' : 'text-slate-400'}`}>
@@ -1166,19 +1166,19 @@ export default function Leads() {
           {/* 8. Total Records */}
           <div 
             onClick={() => { setViewScope('all_time'); setFollowUpFilter('all'); }}
-            className={`cursor-pointer p-3.5 rounded-2xl border transition-all text-center flex flex-col justify-between ${
+            className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
               viewScope === 'all_time'
-                ? 'bg-slate-900 text-white border-slate-900 shadow-md ring-2 ring-slate-700/30'
-                : 'bg-white hover:border-slate-400 border-slate-200'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-sm ring-2 ring-slate-700/30'
+                : 'bg-white hover:border-slate-400 border-slate-200 shadow-2xs'
             }`}
             title="All records in database"
           >
             <div className="flex items-center justify-center gap-1">
-              <span className={`text-[10px] font-black uppercase tracking-wider ${viewScope === 'all_time' ? 'text-slate-300' : 'text-slate-500'}`}>
+              <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'all_time' ? 'text-slate-300' : 'text-slate-500'}`}>
                 Total Leads
               </span>
             </div>
-            <p className={`text-2xl font-black mt-1 ${viewScope === 'all_time' ? 'text-white' : 'text-slate-900'}`}>
+            <p className={`text-xl font-black my-0.5 ${viewScope === 'all_time' ? 'text-white' : 'text-slate-900'}`}>
               {metrics.totalAll}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'all_time' ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -1188,87 +1188,87 @@ export default function Leads() {
         </div>
 
         {/* PRIMARY VIEW SELECTOR BAR */}
-        <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2 overflow-x-auto">
+        <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 overflow-x-auto text-xs">
           <button
             onClick={() => { setViewScope('fresh_20_21'); setFollowUpFilter('all'); }}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               viewScope === 'fresh_20_21'
-                ? 'bg-indigo-600 text-white shadow-md'
+                ? 'bg-indigo-600 text-white shadow-xs font-black'
                 : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>🌟 Fresh Leads (20 & 21 Nov)</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${viewScope === 'fresh_20_21' ? 'bg-indigo-800 text-white' : 'bg-indigo-100 text-indigo-800'}`}>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'fresh_20_21' ? 'bg-indigo-800 text-white' : 'bg-indigo-100 text-indigo-800'}`}>
               {metrics.freshTotal}
             </span>
           </button>
 
           <button
             onClick={() => { setViewScope('pending_pool'); setFollowUpFilter('all'); }}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               viewScope === 'pending_pool'
-                ? 'bg-blue-600 text-white shadow-md'
+                ? 'bg-blue-600 text-white shadow-xs font-black'
                 : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             <Inbox className="w-3.5 h-3.5" />
             <span>📥 Pending Inquiries</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${viewScope === 'pending_pool' ? 'bg-blue-800 text-white' : 'bg-blue-100 text-blue-800'}`}>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'pending_pool' ? 'bg-blue-800 text-white' : 'bg-blue-100 text-blue-800'}`}>
               {metrics.pendingTotal}
             </span>
           </button>
 
           <button
             onClick={() => { setViewScope('due_today_overdue'); setFollowUpFilter('all'); }}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               viewScope === 'due_today_overdue'
-                ? 'bg-amber-500 text-white shadow-md'
+                ? 'bg-amber-500 text-white shadow-xs font-black'
                 : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
             <span>⏰ Due Today & Overdue</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${viewScope === 'due_today_overdue' ? 'bg-amber-700 text-white' : 'bg-amber-100 text-amber-800'}`}>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'due_today_overdue' ? 'bg-amber-700 text-white' : 'bg-amber-100 text-amber-800'}`}>
               {metrics.dueTodayTotal + metrics.overdueTotal}
             </span>
           </button>
 
           <button
             onClick={() => { setViewScope('active_pipeline'); setFollowUpFilter('all'); }}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               viewScope === 'active_pipeline'
-                ? 'bg-purple-600 text-white shadow-md'
+                ? 'bg-purple-600 text-white shadow-xs font-black'
                 : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
             <span>👥 In Follow-Up</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${viewScope === 'active_pipeline' ? 'bg-purple-800 text-white' : 'bg-purple-100 text-purple-800'}`}>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'active_pipeline' ? 'bg-purple-800 text-white' : 'bg-purple-100 text-purple-800'}`}>
               {metrics.activeTotal}
             </span>
           </button>
 
           <button
             onClick={() => { setViewScope('old_leads'); setFollowUpFilter('all'); }}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               viewScope === 'old_leads'
-                ? 'bg-slate-700 text-white shadow-md'
+                ? 'bg-slate-700 text-white shadow-xs font-black'
                 : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             <Archive className="w-3.5 h-3.5" />
             <span>📁 Old Leads (Pre-20 Nov)</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${viewScope === 'old_leads' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-800'}`}>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'old_leads' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-800'}`}>
               {metrics.oldTotal}
             </span>
           </button>
 
           <button
             onClick={() => { setViewScope('all_time'); setFollowUpFilter('all'); }}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ml-auto ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ml-auto ${
               viewScope === 'all_time'
-                ? 'bg-slate-900 text-white shadow-md'
+                ? 'bg-slate-900 text-white shadow-xs font-black'
                 : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
@@ -1277,24 +1277,24 @@ export default function Leads() {
         </div>
 
         {/* SEARCH, CHANNELS, & STAFF CHIPS FILTER BAR */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
             {/* Search Input */}
             <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
                 placeholder="Search by customer name, phone, route, notes..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full pl-9 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
               {searchTerm && (
                 <button 
                   onClick={() => setSearchTerm('')} 
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
@@ -1305,7 +1305,7 @@ export default function Leads() {
               <select
                 value={channelFilter}
                 onChange={(e) => setChannelFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-7"
               >
                 <option value="all">All Channels</option>
                 <option value="WhatsApp Message">💬 WhatsApp Message</option>
@@ -1320,7 +1320,7 @@ export default function Leads() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-7"
               >
                 <option value="all">All Statuses</option>
                 <option value="Accepted">Accepted / Follow-Up</option>
@@ -1340,9 +1340,9 @@ export default function Leads() {
                     setSourceFilter('all');
                     setSearchTerm('');
                   }}
-                  className="px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3 h-3" />
                   Reset
                 </button>
               )}
@@ -1351,14 +1351,14 @@ export default function Leads() {
 
           {/* Staff Quick Filter Chips */}
           {staffBreakdown.length > 0 && (
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider mr-1 flex items-center gap-1">
-                <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1 text-xs">
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider mr-1 flex items-center gap-1">
+                <UserCheck className="w-3 h-3 text-emerald-600" />
                 Staff Filter:
               </span>
               <button
                 onClick={() => setStaffFilter('all')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
                   staffFilter === 'all'
                     ? 'bg-slate-900 text-white shadow-2xs'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1370,14 +1370,14 @@ export default function Leads() {
                 <button
                   key={name}
                   onClick={() => setStaffFilter(staffFilter === name ? 'all' : name)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer ${
                     staffFilter === name
                       ? 'bg-emerald-600 text-white shadow-2xs'
                       : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200'
                   }`}
                 >
                   <span>{name}</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                  <span className={`px-1 py-0.1 rounded-full text-[9px] ${
                     staffFilter === name ? 'bg-emerald-800 text-white' : 'bg-emerald-200 text-emerald-900'
                   }`}>
                     {count}
@@ -1390,114 +1390,114 @@ export default function Leads() {
 
         {/* SECTION 1: PENDING INQUIRIES POOL (PROMINENT FULL-WIDTH NOTIFICATION) */}
         {filteredPendingLeads.length > 0 && (
-          <div className="bg-white rounded-3xl border border-blue-200 shadow-sm overflow-hidden">
-            <div className="bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-800 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center font-black">
-                  <Inbox className="w-5 h-5 text-white" />
+          <div className="bg-white rounded-2xl border border-blue-200 shadow-2xs overflow-hidden">
+            <div className="bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-800 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg bg-white/20 backdrop-blur-md flex items-center justify-center font-black">
+                  <Inbox className="w-4 h-4 text-white" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-black text-white tracking-tight">
+                    <h2 className="text-xs sm:text-sm font-black text-white tracking-tight">
                       Pending Inquiries Available to Accept ({filteredPendingLeads.length})
                     </h2>
-                    <span className="px-2 py-0.5 rounded-full bg-white text-blue-900 text-[10px] font-black uppercase tracking-wider">
+                    <span className="px-1.5 py-0.2 rounded-full bg-white text-blue-900 text-[9px] font-black uppercase tracking-wider">
                       Ready to Claim
                     </span>
                   </div>
-                  <p className="text-xs text-blue-100 font-medium">
+                  <p className="text-[11px] text-blue-100 font-medium">
                     New customer inquiries waiting for someone to accept or take initiative.
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="p-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4.5">
+            <div className="p-3 sm:p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                 {filteredPendingLeads.map(lead => {
                   const dateBadge = getLeadDateBadge(lead.createdAt);
                   return (
                     <div 
                       key={lead._id} 
-                      className="border border-blue-200 hover:border-blue-400 bg-blue-50/20 hover:bg-white rounded-2xl p-4.5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                      className="border border-blue-200/80 hover:border-blue-400 bg-blue-50/20 hover:bg-white rounded-xl p-3 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-2"
                     >
                       {/* Customer Name, Phone & Date/Channel Badges */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-base font-black text-slate-900">
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-black text-slate-900 truncate" title={lead.name}>
                               {lead.name || 'Guest Lead'}
                             </h3>
                             {lead.company && (
-                              <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1 mt-0.5">
-                                <Building className="w-3 h-3 text-slate-400" />
+                              <span className="text-[10px] font-semibold text-slate-500 flex items-center gap-1 truncate">
+                                <Building className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                                 {lead.company}
                               </span>
                             )}
                           </div>
-                          <span className={`text-[10px] px-2 py-0.5 rounded-md border ${dateBadge.badgeClass}`}>
+                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${dateBadge.badgeClass}`}>
                             {dateBadge.label}
                           </span>
                         </div>
 
                         {/* Phone Number */}
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center justify-between gap-1.5 pt-0.5">
                           <a 
                             href={`tel:${lead.phone}`}
-                            className="text-sm font-black text-blue-700 hover:text-blue-900 flex items-center gap-1.5"
+                            className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 font-mono"
                           >
-                            <Phone className="w-3.5 h-3.5 text-blue-500" />
+                            <Phone className="w-3 h-3 text-blue-500" />
                             <span>{lead.phone}</span>
                           </a>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
                             {lead.channel || lead.source || 'WhatsApp'}
                           </span>
                         </div>
 
                         {/* Route if available */}
                         {(lead.pickupCity || lead.deliveryCity) && (
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-white/80 p-2 rounded-xl border border-slate-200/60">
-                            <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white/90 px-2 py-1 rounded-lg border border-slate-200/70 truncate">
+                            <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span className="truncate">{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
                             {lead.estimatedWeight && (
-                              <span className="text-slate-400 font-normal ml-auto">({lead.estimatedWeight} kg)</span>
+                              <span className="text-slate-400 font-normal ml-auto text-[10px] shrink-0">({lead.estimatedWeight} kg)</span>
                             )}
                           </div>
                         )}
 
                         {/* Notes / Requirement message */}
                         {(lead.notes || lead.details?.message || lead.details?.requirement) && (
-                          <p className="text-xs text-slate-600 italic bg-white/70 p-2 rounded-xl border border-slate-100 line-clamp-2">
+                          <p className="text-[11px] text-slate-600 italic bg-white/70 px-2 py-1 rounded-lg border border-slate-100 line-clamp-2">
                             "{lead.notes || lead.details?.message || lead.details?.requirement}"
                           </p>
                         )}
                       </div>
 
                       {/* Action Buttons */}
-                      <div className="pt-2 border-t border-blue-100 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="pt-2 border-t border-blue-100 flex items-center justify-between gap-1.5">
                         <button
                           type="button"
                           onClick={() => setSelectedLeadForDrawer(lead)}
-                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1"
+                          className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1"
                           title="Open WhatsApp drawer"
                         >
-                          <Clock className="w-3.5 h-3.5 text-slate-600" />
+                          <Clock className="w-3 h-3 text-slate-500" />
                           <span>History</span>
                         </button>
 
-                        <div className="flex items-center gap-1.5 ml-auto">
+                        <div className="flex items-center gap-1 ml-auto">
                           <button
                             onClick={() => handleDecline(lead._id)}
-                            className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                            className="px-2 py-1 text-rose-600 hover:bg-rose-50 text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
                           >
                             Decline
                           </button>
                           <button
                             onClick={() => handleAccept(lead._id)}
-                            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-xl shadow-xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black rounded-lg shadow-2xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Accept Lead</span>
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Accept</span>
                           </button>
                         </div>
                       </div>
@@ -1510,15 +1510,15 @@ export default function Leads() {
         )}
 
         {/* SECTION 2: ACTIVE PIPELINE LEADS */}
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
           {/* Active Section Header */}
-          <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-black">
-                <Users className="w-5 h-5" />
+          <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-black">
+                <Users className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-base font-black text-slate-900 tracking-tight flex items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight flex items-center gap-1.5">
                   <span>
                     {viewScope === 'fresh_20_21' ? '🌟 Fresh Active Leads (20 & 21 Nov)' :
                      viewScope === 'old_leads' ? '📁 Old Leads Archive (Pre-20 Nov)' :
@@ -1527,11 +1527,11 @@ export default function Leads() {
                      viewScope === 'converted' ? '🎯 Converted Leads (Won Deals)' :
                      '🌐 All Team Records'}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-800 text-xs font-black">
+                  <span className="px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-800 text-[10px] font-black">
                     {displayedActiveLeads.length}
                   </span>
                 </h2>
-                <p className="text-xs text-slate-500 font-medium">
+                <p className="text-[11px] text-slate-500 font-medium">
                   {viewScope === 'fresh_20_21' 
                     ? 'Showing leads from 20 Nov and 21 Nov. Older leads are stored in Old Leads Archive.'
                     : 'Leads currently in pipeline or archives.'}
@@ -1540,12 +1540,12 @@ export default function Leads() {
             </div>
 
             {/* View Switcher: All Team Leads vs My Leads */}
-            <div className="flex items-center bg-slate-200/80 p-1 rounded-xl shadow-inner text-xs font-bold">
+            <div className="flex items-center bg-slate-200/80 p-0.5 rounded-lg shadow-inner text-xs font-bold">
               <button
                 onClick={() => setActiveTab('all')}
-                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md transition-all flex items-center gap-1 cursor-pointer ${
                   activeTab === 'all' 
-                    ? 'bg-white text-slate-900 shadow-xs font-black' 
+                    ? 'bg-white text-slate-900 shadow-2xs font-black' 
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1557,9 +1557,9 @@ export default function Leads() {
 
               <button
                 onClick={() => setActiveTab('my')}
-                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md transition-all flex items-center gap-1 cursor-pointer ${
                   activeTab === 'my' 
-                    ? 'bg-white text-slate-900 shadow-xs font-black' 
+                    ? 'bg-white text-slate-900 shadow-2xs font-black' 
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1572,39 +1572,39 @@ export default function Leads() {
           </div>
 
           {/* Active Leads Cards Grid */}
-          <div className="p-6">
+          <div className="p-3 sm:p-4">
             {loading ? (
-              <div className="text-center py-16 text-slate-400">Loading leads...</div>
+              <div className="text-center py-12 text-slate-400 text-xs">Loading leads...</div>
             ) : displayedActiveLeads.length === 0 ? (
-              <div className="text-center py-16 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center font-bold">
-                  <Archive className="w-6 h-6" />
+              <div className="text-center py-12 space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center font-bold">
+                  <Archive className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-slate-800">No leads found in this view</h3>
+                <h3 className="text-sm font-bold text-slate-800">No leads found in this view</h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
                   {viewScope === 'fresh_20_21' 
                     ? 'No leads recorded for 20 Nov or 21 Nov yet, or they have been filtered. You can check the Old Leads Archive or view All Records.'
                     : 'Try resetting your search or filter options.'}
                 </p>
-                <div className="flex items-center justify-center gap-2 pt-2">
+                <div className="flex items-center justify-center gap-2 pt-1">
                   {viewScope === 'fresh_20_21' && metrics.oldTotal > 0 && (
                     <button
                       onClick={() => setViewScope('old_leads')}
-                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs"
                     >
                       View Old Leads Archive ({metrics.oldTotal})
                     </button>
                   )}
                   <button
                     onClick={() => { setViewScope('all_time'); setFollowUpFilter('all'); setSearchTerm(''); }}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs"
                   >
                     View All Records ({metrics.totalAll})
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                 {displayedActiveLeads.map(lead => {
                   const acceptedUser = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || 'Staff Member';
                   const acceptedRole = lead.assignedTo?.role || lead.acceptedBy?.role || '';
@@ -1622,28 +1622,28 @@ export default function Leads() {
                   return (
                     <div 
                       key={lead._id}
-                      className="border border-slate-200 hover:border-emerald-400 bg-white rounded-3xl p-5 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between gap-4"
+                      className="border border-slate-200/90 hover:border-emerald-400 bg-white rounded-xl p-3 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-2"
                     >
                       {/* Top Row: Customer Name, Date Badge, Status Badge */}
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-base font-black text-slate-900 tracking-tight">
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-sm font-black text-slate-900 tracking-tight truncate" title={lead.name}>
                               {lead.name || 'Guest Lead'}
                             </h3>
                             {lead.company && (
-                              <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1 mt-0.5">
-                                <Building className="w-3 h-3 text-slate-400" />
+                              <span className="text-[10px] font-semibold text-slate-500 flex items-center gap-1 truncate mt-0.5">
+                                <Building className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                                 {lead.company}
                               </span>
                             )}
                           </div>
 
-                          <div className="flex flex-col items-end gap-1">
-                            <span className={`text-[10px] px-2 py-0.5 rounded-md border ${dateBadge.badgeClass}`}>
+                          <div className="flex flex-col items-end gap-0.5 shrink-0">
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border leading-none ${dateBadge.badgeClass}`}>
                               {dateBadge.label}
                             </span>
-                            <span className={`inline-flex px-2 py-0.5 text-[10px] font-black rounded-full uppercase tracking-wider ${
+                            <span className={`inline-flex px-1.5 py-0.5 text-[9px] font-black rounded uppercase tracking-wider leading-none ${
                               lead.status === 'Converted' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
                               lead.status === 'Not Converted' ? 'bg-rose-100 text-rose-800 border border-rose-300' :
                               lead.status === 'Follow-up Scheduled' ? 'bg-purple-100 text-purple-800 border border-purple-300' :
@@ -1657,81 +1657,78 @@ export default function Leads() {
                         </div>
 
                         {/* Phone Number & Channel Pill */}
-                        <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center justify-between gap-1.5 pt-0.5">
                           <a 
                             href={`tel:${lead.phone}`}
-                            className="text-sm font-black text-slate-800 hover:text-emerald-700 flex items-center gap-1.5"
+                            className="text-xs font-bold text-slate-800 hover:text-emerald-700 flex items-center gap-1 font-mono"
                           >
-                            <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                            <Phone className="w-3 h-3 text-emerald-600" />
                             <span>{lead.phone}</span>
                           </a>
 
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black uppercase">
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px] font-bold uppercase shrink-0">
                             {lead.channel || lead.source || 'WhatsApp'}
                           </span>
                         </div>
 
                         {/* Route Tag */}
                         {(lead.pickupCity || lead.deliveryCity) && (
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-200/70">
-                            <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200/70 truncate">
+                            <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span className="truncate">{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
                             {lead.estimatedWeight && (
-                              <span className="text-slate-400 font-semibold ml-auto">({lead.estimatedWeight} kg)</span>
+                              <span className="text-slate-400 font-normal ml-auto text-[10px] shrink-0">({lead.estimatedWeight} kg)</span>
                             )}
                           </div>
                         )}
 
                         {/* HANDLER BAR & TAKE INITIATIVE BUTTON */}
-                        <div className="bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-200/70 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black text-[10px]">
+                        <div className="bg-emerald-50/60 hover:bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-100 flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black text-[9px] shrink-0">
                               {acceptedUser.charAt(0).toUpperCase()}
                             </div>
-                            <div className="leading-tight">
-                              <span className="text-[10px] text-emerald-800/80 font-bold block uppercase tracking-wider">
-                                Handled By:
-                              </span>
-                              <span className="text-xs font-extrabold text-slate-900">
-                                {acceptedUser} {acceptedRole && `(${acceptedRole})`}
+                            <div className="min-w-0">
+                              <span className="text-[11px] font-bold text-slate-800 truncate block">
+                                {acceptedUser} {acceptedRole && <span className="text-[9px] text-slate-500 font-normal">({acceptedRole})</span>}
                               </span>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 shrink-0">
                             {!isMyLead && (
                               <button
                                 type="button"
                                 onClick={() => handleTakeInitiative(lead)}
-                                className="px-2.5 py-1 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-amber-950 text-xs font-black rounded-lg shadow-xs transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
+                                className="px-2 py-0.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-amber-950 text-[10px] font-black rounded shadow-2xs transition-all flex items-center gap-0.5 active:scale-95 cursor-pointer"
                                 title="Take initiative and take over this customer lead"
                               >
-                                <Sparkles className="w-3 h-3 fill-current text-amber-900" />
-                                <span>Take Initiative</span>
+                                <Sparkles className="w-2.5 h-2.5 fill-current text-amber-900" />
+                                <span>Take</span>
                               </button>
                             )}
 
                             {isAdmin && (
                               <button
                                 onClick={() => openReassignModal(lead)}
-                                className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-lg border border-slate-200 transition-colors flex items-center gap-1 cursor-pointer"
+                                className="px-1.5 py-0.5 bg-white hover:bg-slate-100 text-slate-600 text-[10px] font-semibold rounded border border-slate-200 transition-colors flex items-center gap-0.5 cursor-pointer"
                                 title="Change assigned staff member"
                               >
-                                <ArrowRightLeft className="w-3 h-3" />
-                                <span>Reassign</span>
+                                <ArrowRightLeft className="w-2.5 h-2.5 text-slate-500" />
+                                <span>Move</span>
                               </button>
                             )}
                           </div>
                         </div>
 
                         {/* NEXT FOLLOW-UP COUNTDOWN BANNER */}
-                        <div className="py-0.5">
+                        <div>
                           {(() => {
                             if (!lead.nextFollowUpDate) {
                               return (
-                                <div className="text-[11px] text-slate-400 italic flex items-center gap-1">
-                                  <Clock className="w-3 h-3" />
-                                  <span>No next follow-up scheduled</span>
+                                <div className="text-[10px] text-slate-400 italic flex items-center gap-1 py-0.5">
+                                  <Clock className="w-2.5 h-2.5 text-slate-400" />
+                                  <span>No next follow-up</span>
                                 </div>
                               );
                             }
@@ -1742,23 +1739,23 @@ export default function Leads() {
                             if (fDate < startOfToday) {
                               const diffDays = Math.ceil((now - fDate) / (1000 * 60 * 60 * 24));
                               return (
-                                <div className="px-2.5 py-1.5 rounded-xl bg-rose-100 text-rose-800 font-black text-xs border border-rose-300 flex items-center gap-1.5 animate-pulse">
-                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                                  <span>Overdue by {diffDays} day{diffDays > 1 ? 's' : ''} ({formatDateTime(fDate)})</span>
+                                <div className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 font-bold text-[10px] border border-rose-200 flex items-center gap-1 animate-pulse truncate">
+                                  <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />
+                                  <span className="truncate">Overdue {diffDays}d ({formatDateTime(fDate)})</span>
                                 </div>
                               );
                             } else if (fDate <= endOfToday) {
                               return (
-                                <div className="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 font-black text-xs border border-amber-300 flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-amber-600" />
-                                  <span>Due Today at {formatTimeOnly(fDate)}</span>
+                                <div className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 font-bold text-[10px] border border-amber-200 flex items-center gap-1 truncate">
+                                  <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                                  <span className="truncate">Due Today at {formatTimeOnly(fDate)}</span>
                                 </div>
                               );
                             } else {
                               return (
-                                <div className="px-2.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 font-bold text-xs border border-emerald-300 flex items-center gap-1.5">
-                                  <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>Scheduled: {formatDateTime(fDate)}</span>
+                                <div className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 font-semibold text-[10px] border border-emerald-200 flex items-center gap-1 truncate">
+                                  <Calendar className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  <span className="truncate">{formatDateTime(fDate)}</span>
                                 </div>
                               );
                             }
@@ -1767,28 +1764,28 @@ export default function Leads() {
 
                         {/* LAST FOLLOW-UP SNIPPET */}
                         {lead.lastFollowUpDate && (
-                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
-                            <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
-                              <span className="flex items-center gap-1 text-emerald-800">
-                                <MessageSquare className="w-3 h-3 text-emerald-600" />
-                                Last: {lead.lastFollowUpBy?.name || 'Staff'}:
+                          <div className="bg-slate-50 px-2 py-1 rounded-lg border border-slate-200/80 text-[10px]">
+                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-600">
+                              <span className="flex items-center gap-1 text-emerald-800 font-bold truncate">
+                                <MessageSquare className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                                {lead.lastFollowUpBy?.name || 'Staff'}:
                               </span>
-                              <span className="text-slate-400 font-normal">
+                              <span className="text-slate-400 font-normal shrink-0 ml-1">
                                 {formatDateTime(lead.lastFollowUpDate)}
                               </span>
                             </div>
-                            <p className="text-slate-800 mt-1 italic line-clamp-2 leading-relaxed">
+                            <p className="text-slate-700 italic truncate mt-0.5">
                               "{lead.lastFollowUpSummary}"
                             </p>
                           </div>
                         )}
 
                         {/* Status & Temperature Selectors */}
-                        <div className="grid grid-cols-2 gap-2 pt-1">
+                        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                           <select
                             value={lead.status}
                             onChange={(e) => handleUpdateStatus(lead._id, e.target.value)}
-                            className="w-full text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl p-2 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                            className="w-full text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer h-7"
                           >
                             <option value="New">New Lead</option>
                             <option value="Accepted">Accepted</option>
@@ -1802,26 +1799,26 @@ export default function Leads() {
                           <select
                             value={lead.temperature || 'None'}
                             onChange={(e) => handleUpdateTemperature(lead._id, e.target.value)}
-                            className="w-full text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl p-2 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                            className="w-full text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer h-7"
                           >
-                            <option value="None">Temperature: None</option>
-                            <option value="Hot">🔥 Hot Lead</option>
-                            <option value="Warm">☀️ Warm Lead</option>
-                            <option value="Cold">❄️ Cold Lead</option>
+                            <option value="None">Temp: None</option>
+                            <option value="Hot">🔥 Hot</option>
+                            <option value="Warm">☀️ Warm</option>
+                            <option value="Cold">❄️ Cold</option>
                           </select>
                         </div>
                       </div>
 
                       {/* FAST ACTION BUTTONS: WhatsApp Drawer, Direct WhatsApp, Direct Call */}
-                      <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100">
+                      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100">
                         <button
                           type="button"
                           onClick={() => setSelectedLeadForDrawer(lead)}
-                          className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
+                          className="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 shadow-2xs active:scale-95 cursor-pointer"
                         >
-                          <MessageSquare className="w-3.5 h-3.5" />
+                          <MessageSquare className="w-3 h-3" />
                           <span>History</span>
-                          <span className="px-1.5 py-0.2 rounded-full bg-emerald-800 text-white text-[10px]">
+                          <span className="px-1 py-0.1 rounded-full bg-emerald-800 text-white text-[9px]">
                             {(lead.remarks || []).length}
                           </span>
                         </button>
@@ -1830,17 +1827,17 @@ export default function Leads() {
                           href={`https://wa.me/${(lead.phone || '').replace(/\D/g, '').startsWith('91') ? (lead.phone || '').replace(/\D/g, '') : `91${(lead.phone || '').replace(/\D/g, '')}`}?text=${encodeURIComponent(`Hello ${lead.name || ''}, this is ${user?.name || 'Engineers Parcel'}. Following up regarding your inquiry!`)}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="py-2.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1 cursor-pointer"
+                          className="py-1.5 px-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
                         >
-                          <MessageSquare className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
+                          <MessageSquare className="w-3 h-3 fill-emerald-600 text-emerald-600" />
                           <span>WhatsApp</span>
                         </a>
 
                         <a
                           href={`tel:${lead.phone}`}
-                          className="py-2.5 px-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-300 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1 cursor-pointer"
+                          className="py-1.5 px-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
                         >
-                          <Phone className="w-3.5 h-3.5 fill-blue-600 text-blue-600" />
+                          <Phone className="w-3 h-3 fill-blue-600 text-blue-600" />
                           <span>Call</span>
                         </a>
                       </div>
