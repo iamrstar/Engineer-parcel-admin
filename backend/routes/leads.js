@@ -176,6 +176,7 @@ router.post('/', authMiddleware, async (req, res) => {
       estimatedValue,
       notes, 
       temperature,
+      status: initialStatus,
       nextFollowUpDate,
       nextFollowUpNote 
     } = req.body;
@@ -201,7 +202,7 @@ router.post('/', authMiddleware, async (req, res) => {
       estimatedValue: Number(estimatedValue) || 0,
       source: source || 'Admin Leads',
       notes: notes || '',
-      temperature: temperature || 'None',
+      temperature: (temperature && ['Hot', 'Warm', 'Cold', 'None'].includes(temperature)) ? temperature : 'Warm',
       createdBy: active._id,
       createdByModel: active.model,
       createdByName: active.name
@@ -215,7 +216,7 @@ router.post('/', authMiddleware, async (req, res) => {
     // If submitted by staff: auto-assign directly to this staff member
     let assignedHandlerUser = null;
     if (isStaff) {
-      leadData.status = nextFollowUpDate ? 'Follow-up Scheduled' : 'Accepted';
+      leadData.status = initialStatus || (nextFollowUpDate ? 'Follow-up Scheduled' : 'Accepted');
       leadData.assignedTo = active._id;
       leadData.acceptedBy = active._id;
       leadData.acceptedByModel = active.model;
@@ -234,7 +235,7 @@ router.post('/', authMiddleware, async (req, res) => {
           assignedHandlerUser = targetUser;
         }
 
-        leadData.status = nextFollowUpDate ? 'Follow-up Scheduled' : 'Accepted';
+        leadData.status = initialStatus || (nextFollowUpDate ? 'Follow-up Scheduled' : 'Accepted');
         leadData.assignedTo = targetUserId;
         leadData.acceptedBy = targetUserId;
         leadData.acceptedByModel = 'User';
@@ -242,7 +243,7 @@ router.post('/', authMiddleware, async (req, res) => {
         leadData.acceptedAt = new Date();
       } else {
         // Unassigned -> Pending available for team pool
-        leadData.status = 'New';
+        leadData.status = initialStatus || 'New';
         leadData.assignedTo = null;
       }
     }

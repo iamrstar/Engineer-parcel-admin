@@ -105,7 +105,8 @@ export default function Leads() {
     estimatedWeight: '',
     estimatedValue: '',
     source: 'Admin Leads',
-    temperature: 'None',
+    status: 'Accepted',
+    temperature: 'Warm',
     assignedTo: '', // Staff ID or '' for unassigned
     notes: '',
     nextFollowUpDate: '',
@@ -588,8 +589,9 @@ export default function Leads() {
         estimatedWeight: newLead.estimatedWeight ? newLead.estimatedWeight.trim() : '',
         estimatedValue: Number(newLead.estimatedValue) || 0,
         source: 'Admin Leads',
-        notes: newLead.notes || '',
-        temperature: newLead.temperature || 'None'
+        status: newLead.status || (newLead.assignedTo || !isAdmin ? 'Accepted' : 'New'),
+        temperature: newLead.temperature || 'Warm',
+        notes: newLead.notes || ''
       };
 
       if (isAdmin && newLead.assignedTo) {
@@ -624,7 +626,8 @@ export default function Leads() {
           estimatedWeight: '',
           estimatedValue: '',
           source: 'Admin Leads',
-          temperature: 'None',
+          status: 'Accepted',
+          temperature: 'Warm',
           assignedTo: '',
           notes: '',
           nextFollowUpDate: '',
@@ -892,7 +895,10 @@ export default function Leads() {
       const name = l.acceptedByName || l.assignedTo?.name || l.assignedTo?.username || 'Staff Member';
       counts[name] = (counts[name] || 0) + 1;
     });
-    return Object.entries(counts).map(([name, count]) => ({ name, count }));
+    return {
+      totalCount: targetList.length,
+      list: Object.entries(counts).map(([name, count]) => ({ name, count }))
+    };
   }, [allLeads, viewScope]);
 
   // Filter active/team leads based on viewScope, filters, and search
@@ -1439,7 +1445,7 @@ export default function Leads() {
           </div>
 
           {/* Staff Quick Filter Chips */}
-          {staffBreakdown.length > 0 && (
+          {staffBreakdown.list.length > 0 && (
             <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1 text-xs">
               <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider mr-1 flex items-center gap-1">
                 <UserCheck className="w-3 h-3 text-emerald-600" />
@@ -1453,9 +1459,9 @@ export default function Leads() {
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
               >
-                All Team ({allLeads.length})
+                All Team ({staffBreakdown.totalCount})
               </button>
-              {staffBreakdown.map(({ name, count }) => (
+              {staffBreakdown.list.map(({ name, count }) => (
                 <button
                   key={name}
                   onClick={() => setStaffFilter(staffFilter === name ? 'all' : name)}
@@ -1514,9 +1520,20 @@ export default function Leads() {
                       <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <h3 className="text-sm font-black text-slate-900 truncate" title={lead.name}>
-                              {lead.name || 'Guest Lead'}
-                            </h3>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h3 className="text-sm font-black text-slate-900 truncate" title={lead.name}>
+                                {lead.name || 'Guest Lead'}
+                              </h3>
+                              {lead.temperature && lead.temperature !== 'None' && (
+                                <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black border leading-none shrink-0 ${
+                                  lead.temperature === 'Hot' ? 'bg-rose-50 text-rose-700 border-rose-300' :
+                                  lead.temperature === 'Warm' ? 'bg-amber-50 text-amber-700 border-amber-300' :
+                                  'bg-sky-50 text-sky-700 border-sky-300'
+                                }`}>
+                                  {lead.temperature === 'Hot' ? '🔥 Hot' : lead.temperature === 'Warm' ? '☀️ Warm' : '❄️ Cold'}
+                                </span>
+                              )}
+                            </div>
                             {lead.company && (
                               <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 truncate mt-0.5">
                                 <Building className="w-3 h-3 text-slate-400 shrink-0" />
@@ -1651,7 +1668,7 @@ export default function Leads() {
                      viewScope === 'due_today_overdue' ? '⏰ Due Today & Overdue Follow-ups' :
                      viewScope === 'active_pipeline' ? `👥 Active Pipeline (${rolling.yesterdayLabel} & ${rolling.todayLabel})` :
                      viewScope === 'converted' ? '🎯 Converted Leads (Won Deals)' :
-                     '🌐 All Team Records'}
+                     '🌐 All Records (Pipeline & Archive)'}
                   </span>
                   <span className="px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-800 text-[10px] font-black">
                     {displayedActiveLeads.length}
@@ -1662,6 +1679,8 @@ export default function Leads() {
                     ? `Showing fresh active leads from Today (${rolling.todayLabel}) & Yesterday (${rolling.yesterdayLabel}). Older leads are archived in Old Leads.`
                     : viewScope === 'old_leads'
                     ? `Historical leads recorded before ${rolling.yesterdayLabel}.`
+                    : viewScope === 'all_time'
+                    ? 'Showing all database records across both fresh active pipeline and archived old leads.'
                     : 'Leads currently in pipeline or archives.'}
                 </p>
               </div>
@@ -1764,9 +1783,20 @@ export default function Leads() {
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <h3 className="text-sm font-black text-slate-900 tracking-tight truncate" title={lead.name}>
-                              {lead.name || 'Guest Lead'}
-                            </h3>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h3 className="text-sm font-black text-slate-900 tracking-tight truncate" title={lead.name}>
+                                {lead.name || 'Guest Lead'}
+                              </h3>
+                              {lead.temperature && lead.temperature !== 'None' && (
+                                <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black border leading-none shrink-0 ${
+                                  lead.temperature === 'Hot' ? 'bg-rose-50 text-rose-700 border-rose-300' :
+                                  lead.temperature === 'Warm' ? 'bg-amber-50 text-amber-700 border-amber-300' :
+                                  'bg-sky-50 text-sky-700 border-sky-300'
+                                }`}>
+                                  {lead.temperature === 'Hot' ? '🔥 Hot' : lead.temperature === 'Warm' ? '☀️ Warm' : '❄️ Cold'}
+                                </span>
+                              )}
+                            </div>
                             {lead.company && (
                               <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 truncate mt-0.5">
                                 <Building className="w-3 h-3 text-slate-400 shrink-0" />
@@ -1949,38 +1979,53 @@ export default function Leads() {
                           </div>
                         )}
 
-                        {/* Status & Temperature Selectors */}
+                        {/* Status & Temperature Selectors - Clean non-clipping layout */}
                         <div className="grid grid-cols-2 gap-2 pt-1">
-                          <select
-                            value={lead.status}
-                            onChange={(e) => {
-                              const newStatus = e.target.value;
-                              handleUpdateStatus(lead._id, newStatus);
-                              if (newStatus === 'Converted' && !lead.convertedToBookingId) {
-                                toast.success('Lead marked as Converted! Click "Convert & Book Order" to generate EP ID.');
-                              }
-                            }}
-                            className="w-full text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                          >
-                            <option value="New">New Lead</option>
-                            <option value="Accepted">Accepted</option>
-                            <option value="Contacted">Contacted</option>
-                            <option value="Follow-up Scheduled">Follow-up Scheduled</option>
-                            <option value="Quotation Sent">Quotation Sent</option>
-                            <option value="Converted">✅ Converted (Won)</option>
-                            <option value="Not Converted">❌ Lost</option>
-                          </select>
+                          <div className="min-w-0">
+                            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 truncate">
+                              Status
+                            </label>
+                            <select
+                              value={lead.status}
+                              onChange={(e) => {
+                                const newStatus = e.target.value;
+                                handleUpdateStatus(lead._id, newStatus);
+                                if (newStatus === 'Converted' && !lead.convertedToBookingId) {
+                                  toast.success('Lead marked as Converted! Click "Convert & Book Order" to generate EP ID.');
+                                }
+                              }}
+                              className="w-full text-xs font-bold bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 shadow-2xs outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer truncate"
+                            >
+                              <option value="Accepted">Accepted</option>
+                              <option value="Contacted">Contacted</option>
+                              <option value="Follow-up Scheduled">Scheduled</option>
+                              <option value="Quotation Sent">Quotation</option>
+                              <option value="Converted">✅ Won</option>
+                              <option value="Not Converted">❌ Lost</option>
+                              <option value="New">New</option>
+                            </select>
+                          </div>
 
-                          <select
-                            value={lead.temperature || 'None'}
-                            onChange={(e) => handleUpdateTemperature(lead._id, e.target.value)}
-                            className="w-full text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-                          >
-                            <option value="None">Temp: None</option>
-                            <option value="Hot">🔥 Hot</option>
-                            <option value="Warm">☀️ Warm</option>
-                            <option value="Cold">❄️ Cold</option>
-                          </select>
+                          <div className="min-w-0">
+                            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 truncate">
+                              Priority
+                            </label>
+                            <select
+                              value={lead.temperature || 'None'}
+                              onChange={(e) => handleUpdateTemperature(lead._id, e.target.value)}
+                              className={`w-full text-xs font-black rounded-lg px-2 py-1.5 shadow-2xs outline-none cursor-pointer border truncate ${
+                                lead.temperature === 'Hot' ? 'bg-rose-50 border-rose-300 text-rose-800' :
+                                lead.temperature === 'Warm' ? 'bg-amber-50 border-amber-300 text-amber-800' :
+                                lead.temperature === 'Cold' ? 'bg-sky-50 border-sky-300 text-sky-800' :
+                                'bg-white border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <option value="Hot">🔥 Hot</option>
+                              <option value="Warm">☀️ Warm</option>
+                              <option value="Cold">❄️ Cold</option>
+                              <option value="None">⚪ None</option>
+                            </select>
+                          </div>
                         </div>
                       </div>
 
@@ -2256,17 +2301,24 @@ export default function Leads() {
                 </div>
               </div>
 
-              {/* Assigned To (Admin only) & Temperature */}
+              {/* Assigned Handler & Initial Lead Status */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {isAdmin ? (
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Assigned To (Staff)</label>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Assigned Handler (Staff)</label>
                     <select
                       value={newLead.assignedTo}
-                      onChange={(e) => setNewLead({ ...newLead, assignedTo: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewLead({ 
+                          ...newLead, 
+                          assignedTo: val,
+                          status: val ? (newLead.status === 'New' ? 'Accepted' : newLead.status) : 'New'
+                        });
+                      }}
                       className="w-full p-2 text-sm border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-white font-medium"
                     >
-                      <option value="">Unassigned (Pending Pool)</option>
+                      <option value="">Unassigned (Pending Inquiries Pool)</option>
                       {staffList.map((st) => (
                         <option key={st._id} value={st._id}>
                           {st.name || st.username} {st.role ? `(${st.role})` : ''}
@@ -2287,17 +2339,86 @@ export default function Leads() {
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Lead Temperature</label>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Initial Lead Status <span className="text-red-500">*</span>
+                  </label>
                   <select
-                    value={newLead.temperature}
-                    onChange={(e) => setNewLead({ ...newLead, temperature: e.target.value })}
+                    value={newLead.status || (newLead.assignedTo || !isAdmin ? 'Accepted' : 'New')}
+                    onChange={(e) => setNewLead({ ...newLead, status: e.target.value })}
                     className="w-full p-2 text-sm border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-white font-medium"
                   >
-                    <option value="None">None</option>
-                    <option value="Hot">🔥 Hot Lead</option>
-                    <option value="Warm">☀️ Warm Lead</option>
-                    <option value="Cold">❄️ Cold Lead</option>
+                    {isAdmin && !newLead.assignedTo && <option value="New">🆕 New (Pending Pool)</option>}
+                    <option value="Accepted">⚡ Accepted / In Follow-up</option>
+                    <option value="Contacted">📞 Contacted (Called / Messaged)</option>
+                    <option value="Follow-up Scheduled">📅 Follow-up Scheduled</option>
+                    <option value="Quotation Sent">📋 Quotation Sent</option>
+                    <option value="Converted">✅ Converted (Won)</option>
                   </select>
+                </div>
+              </div>
+
+              {/* Lead Temperature: Prominent Hot, Warm, Cold interactive selector */}
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-gray-800">
+                    Lead Priority / Temperature <span className="text-red-500">*</span>
+                  </label>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Selected: <strong className="text-slate-900">{newLead.temperature === 'Hot' ? '🔥 Hot Lead' : newLead.temperature === 'Warm' ? '☀️ Warm Lead' : '❄️ Cold Lead'}</strong>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  {/* Hot Lead */}
+                  <button
+                    type="button"
+                    onClick={() => setNewLead({ ...newLead, temperature: 'Hot' })}
+                    className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.98] ${
+                      newLead.temperature === 'Hot'
+                        ? 'bg-gradient-to-b from-rose-50 to-rose-100/70 border-rose-500 text-rose-900 ring-2 ring-rose-400 shadow-xs'
+                        : 'bg-white hover:bg-rose-50/40 border-gray-200 text-gray-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-black">
+                      <span className="text-lg">🔥</span>
+                      <span>Hot Lead</span>
+                    </div>
+                    <span className="text-[10px] text-rose-700 font-bold">Urgent / High Intent</span>
+                  </button>
+
+                  {/* Warm Lead */}
+                  <button
+                    type="button"
+                    onClick={() => setNewLead({ ...newLead, temperature: 'Warm' })}
+                    className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.98] ${
+                      newLead.temperature === 'Warm'
+                        ? 'bg-gradient-to-b from-amber-50 to-amber-100/70 border-amber-500 text-amber-900 ring-2 ring-amber-400 shadow-xs'
+                        : 'bg-white hover:bg-amber-50/40 border-gray-200 text-gray-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-black">
+                      <span className="text-lg">☀️</span>
+                      <span>Warm Lead</span>
+                    </div>
+                    <span className="text-[10px] text-amber-700 font-bold">Interested / In Talks</span>
+                  </button>
+
+                  {/* Cold Lead */}
+                  <button
+                    type="button"
+                    onClick={() => setNewLead({ ...newLead, temperature: 'Cold' })}
+                    className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.98] ${
+                      newLead.temperature === 'Cold'
+                        ? 'bg-gradient-to-b from-sky-50 to-sky-100/70 border-sky-500 text-sky-900 ring-2 ring-sky-400 shadow-xs'
+                        : 'bg-white hover:bg-sky-50/40 border-gray-200 text-gray-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-black">
+                      <span className="text-lg">❄️</span>
+                      <span>Cold Lead</span>
+                    </div>
+                    <span className="text-[10px] text-sky-700 font-bold">Low Intent / Exploring</span>
+                  </button>
                 </div>
               </div>
 
