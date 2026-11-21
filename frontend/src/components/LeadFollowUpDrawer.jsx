@@ -27,7 +27,8 @@ import {
   PhoneIncoming,
   PhoneOutgoing,
   FileText,
-  UserCheck
+  UserCheck,
+  ArrowRightLeft
 } from 'lucide-react';
 
 const formatDateTime = (dateStr) => {
@@ -101,12 +102,27 @@ export default function LeadFollowUpDrawer({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [isTakingInitiative, setIsTakingInitiative] = useState(false);
+  const [takeOverOwnership, setTakeOverOwnership] = useState(false);
+
+  // Check if the current user is already the primary handler
+  const isCurrentHandler = Boolean(
+    currentUser &&
+    (
+      lead.assignedTo?._id?.toString() === currentUser._id?.toString() ||
+      lead.assignedTo?.toString() === currentUser._id?.toString() ||
+      lead.acceptedBy?._id?.toString() === currentUser._id?.toString() ||
+      lead.acceptedBy?.toString() === currentUser._id?.toString() ||
+      (currentUser.name && lead.acceptedByName && lead.acceptedByName.toLowerCase() === currentUser.name.toLowerCase())
+    )
+  );
 
   // Sync state when lead changes
   useEffect(() => {
     if (lead) {
       setLeadStatus(lead.status || 'Contacted');
       setLeadTemp(lead.temperature || 'None');
+      setTakeOverOwnership(!isCurrentHandler);
       if (lead.nextFollowUpDate) {
         try {
           const d = new Date(lead.nextFollowUpDate);
@@ -125,7 +141,7 @@ export default function LeadFollowUpDrawer({
         setScheduleNext(false);
       }
     }
-  }, [lead]);
+  }, [lead, isCurrentHandler]);
 
   // Scroll to bottom of chat feed when opened or remarks change
   useEffect(() => {
@@ -154,6 +170,38 @@ export default function LeadFollowUpDrawer({
     }
   };
 
+  // Take Initiative on this lead
+  const handleTakeInitiative = async () => {
+    if (isCurrentHandler) {
+      toast.success('You are already the primary handler for this lead!');
+      return;
+    }
+    const prevName = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || 'Team Pool';
+    if (!window.confirm(`Take initiative on this lead from ${prevName}? You will become the primary handler responsible for following up with this customer.`)) {
+      return;
+    }
+
+    try {
+      setIsTakingInitiative(true);
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/leads/${lead._id}/take-initiative`,
+        {},
+        getAuthHeaders()
+      );
+      if (res.data.success) {
+        toast.success(res.data.message || 'You have taken initiative on this lead!');
+        if (onLeadUpdated) {
+          onLeadUpdated(res.data.lead);
+        }
+      }
+    } catch (err) {
+      console.error('Error taking initiative:', err);
+      toast.error(err.response?.data?.message || 'Failed to take initiative on lead');
+    } finally {
+      setIsTakingInitiative(false);
+    }
+  };
+
   // Submit Follow-up Log
   const handleSubmitFollowUp = async (e) => {
     if (e) e.preventDefault();
@@ -170,7 +218,8 @@ export default function LeadFollowUpDrawer({
         callDuration: callDuration.trim(),
         status: leadStatus,
         temperature: leadTemp,
-        sendEmailNotification: scheduleNext && sendEmailNotification
+        sendEmailNotification: scheduleNext && sendEmailNotification,
+        takeOver: !isCurrentHandler && takeOverOwnership
       };
 
       if (scheduleNext && nextFollowUpDate) {
@@ -379,15 +428,35 @@ export default function LeadFollowUpDrawer({
 
           {/* Handler & Stage Toolbar */}
           <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-2 flex-wrap text-xs">
-            {/* Handler Badge */}
-            <div className="flex items-center gap-2 bg-black/20 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
-              <div className="w-5 h-5 rounded-full bg-emerald-400 text-emerald-950 flex items-center justify-center font-black text-[10px]">
-                {((lead.assignedTo?.name || lead.acceptedByName || 'Staff').charAt(0)).toUpperCase()}
+            {/* Handler Badge & Take Initiative Button */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-2 bg-black/20 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
+                <div className="w-5 h-5 rounded-full bg-emerald-400 text-emerald-950 flex items-center justify-center font-black text-[10px]">
+                  {((lead.assignedTo?.name || lead.acceptedByName || 'Staff').charAt(0)).toUpperCase()}
+                </div>
+                <span className="text-white/80 text-[11px]">Handler:</span>
+                <span className="font-extrabold text-white text-[11px]">
+                  {lead.assignedTo?.name || lead.acceptedByName || 'Unassigned / Team Pool'}
+                </span>
               </div>
-              <span className="text-white/80 text-[11px]">Handler:</span>
-              <span className="font-extrabold text-white text-[11px]">
-                {lead.assignedTo?.name || lead.acceptedByName || 'Unassigned / Team Pool'}
-              </span>
+
+              {isCurrentHandler ? (
+                <span className="px-2.5 py-1 bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 rounded-xl text-[11px] font-bold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  You're handling
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleTakeInitiative}
+                  disabled={isTakingInitiative}
+                  className="px-3 py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-95 text-amber-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  title="Take over this lead and become responsible for follow-ups"
+                >
+                  <Sparkles className="w-3.5 h-3.5 fill-current text-amber-900" />
+                  <span>{isTakingInitiative ? 'Transferring...' : 'Take Initiative'}</span>
+                </button>
+              )}
             </div>
 
             {/* Quick Status Selector */}
@@ -519,6 +588,18 @@ export default function LeadFollowUpDrawer({
             </div>
           ) : (
             remarks.map((r, idx) => {
+              if (r.type === 'transfer') {
+                return (
+                  <div key={r._id || idx} className="my-2.5 flex items-center justify-center">
+                    <div className="bg-amber-100/90 dark:bg-amber-950/60 border border-amber-300/80 dark:border-amber-800 text-amber-900 dark:text-amber-200 px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-2 shadow-xs max-w-[90%] text-center">
+                      <ArrowRightLeft className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span className="leading-snug">{r.text}</span>
+                      <span className="text-[10px] opacity-70 shrink-0">· {formatTimeOnly(r.createdAt)}</span>
+                    </div>
+                  </div>
+                );
+              }
+
               const isCall = r.type?.includes('call');
               const isWhatsApp = r.type?.includes('whatsapp');
               const isNote = r.type === 'note';
@@ -785,6 +866,24 @@ export default function LeadFollowUpDrawer({
               </div>
             )}
           </div>
+
+          {/* Take initiative checkbox if not current handler */}
+          {!isCurrentHandler && (
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-xl p-2.5 flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-amber-950 dark:text-amber-200 font-bold">
+                <input
+                  type="checkbox"
+                  checked={takeOverOwnership}
+                  onChange={(e) => setTakeOverOwnership(e.target.checked)}
+                  className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
+                />
+                <span>✋ Take initiative & assign this lead to me upon logging</span>
+              </label>
+              <span className="text-[10px] text-amber-700 dark:text-amber-300 font-medium hidden sm:inline">
+                Transfers ownership to you
+              </span>
+            </div>
+          )}
 
           {/* Submit Action Button */}
           <div className="flex items-center justify-between gap-3 pt-1">

@@ -391,6 +391,85 @@ router.put('/:id/accept', authMiddleware, async (req, res) => {
   }
 });
 
+// Take initiative on any lead (Claim / Take Over by any staff or admin)
+router.put('/:id/take-initiative', authMiddleware, async (req, res) => {
+  try {
+    const active = getActiveUser(req);
+    if (!active) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const lead = await Lead.findById(req.params.id)
+      .populate('assignedTo', 'name username email role');
+    if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
+
+    const prevHandlerName = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || 'Team Pool';
+    const isAlreadyHandler = lead.assignedTo?._id?.toString() === active._id.toString();
+
+    if (isAlreadyHandler) {
+      return res.json({ success: true, message: 'You are already the primary handler for this lead', lead });
+    }
+
+    lead.assignedTo = active._id;
+    lead.assignedToModel = active.model || 'User';
+    lead.acceptedBy = active._id;
+    lead.acceptedByModel = active.model || 'User';
+    lead.acceptedByName = active.name;
+    lead.acceptedAt = new Date();
+
+    if (lead.status === 'New') {
+      lead.status = 'Accepted';
+    }
+
+    if (!lead.name) {
+      lead.name = lead.details?.name || 'Guest Lead';
+    }
+
+    // Add transfer record to communication remarks
+    lead.remarks = lead.remarks || [];
+    lead.remarks.push({
+      type: 'transfer',
+      text: `${active.name} (${active.role}) took initiative and took over handling this lead from ${prevHandlerName}.`,
+      authorId: active._id,
+      authorModel: active.model || 'User',
+      authorName: active.name,
+      authorRole: active.role || 'staff',
+      createdAt: new Date()
+    });
+
+    await lead.save();
+
+    const populatedLead = await Lead.findById(lead._id)
+      .populate('assignedTo', 'name username email role')
+      .populate('acceptedBy', 'name username email role');
+
+    const io = req.app.get('socketio');
+    if (io) {
+      io.emit('lead_accepted', {
+        leadId: lead._id,
+        assignedTo: active._id,
+        acceptedByName: active.name,
+        acceptedAt: lead.acceptedAt
+      });
+      io.emit('lead_follow_up_logged', {
+        leadId: lead._id,
+        lead: populatedLead
+      });
+      io.emit('lead_status_changed', {
+        leadId: lead._id,
+        lead: populatedLead
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `You have successfully taken initiative on this lead from ${prevHandlerName}!`,
+      lead: populatedLead
+    });
+  } catch (error) {
+    console.error('Error taking initiative on lead:', error);
+    res.status(500).json({ success: false, message: 'Server error taking initiative' });
+  }
+});
+
 // Decline a lead
 router.put('/:id/decline', authMiddleware, async (req, res) => {
   try {
@@ -477,15 +556,41 @@ router.post('/:id/follow-up', authMiddleware, async (req, res) => {
       nextFollowUpNote,
       status, // Optional status update: 'Contacted', 'Follow-up Scheduled', 'Quotation Sent', 'Converted', etc.
       temperature, // Optional: 'Hot', 'Warm', 'Cold'
-      sendEmailNotification = true
+      sendEmailNotification = true,
+      takeOver = false
     } = req.body;
 
     if (!text || !text.trim()) {
       return res.status(400).json({ success: false, message: 'Follow-up summary / discussion notes are required' });
     }
 
-    const lead = await Lead.findById(req.params.id);
+    const lead = await Lead.findById(req.params.id)
+      .populate('assignedTo', 'name username email role');
     if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
+
+    // Handle Take Initiative / Transfer Ownership if requested or if lead was unassigned
+    const isCurrentHandler = lead.assignedTo?._id?.toString() === active._id.toString();
+    if (!isCurrentHandler && (takeOver || !lead.assignedTo)) {
+      const prevHandlerName = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || 'Team Pool';
+      lead.assignedTo = active._id;
+      lead.assignedToModel = active.model || 'User';
+      lead.acceptedBy = active._id;
+      lead.acceptedByModel = active.model || 'User';
+      lead.acceptedByName = active.name;
+      lead.acceptedAt = new Date();
+      if (lead.status === 'New') lead.status = 'Accepted';
+
+      lead.remarks = lead.remarks || [];
+      lead.remarks.push({
+        type: 'transfer',
+        text: `${active.name} (${active.role}) took initiative and took over handling this lead from ${prevHandlerName}.`,
+        authorId: active._id,
+        authorModel: active.model || 'User',
+        authorName: active.name,
+        authorRole: active.role || 'staff',
+        createdAt: new Date()
+      });
+    }
 
     // Build the remark/activity item
     const newRemark = {
@@ -527,33 +632,26 @@ router.post('/:id/follow-up', authMiddleware, async (req, res) => {
     if (status) lead.status = status;
     if (temperature) lead.temperature = temperature;
 
-    // Auto-assign to current user if lead was unassigned/New
-    if (!lead.assignedTo) {
-      lead.assignedTo = active._id;
-      lead.assignedToModel = active.model || 'User';
-      lead.acceptedBy = active._id;
-      lead.acceptedByModel = active.model || 'User';
-      lead.acceptedByName = active.name;
-      lead.acceptedAt = new Date();
-      if (lead.status === 'New') lead.status = 'Accepted';
-    }
-
     if (!lead.name) {
       lead.name = lead.details?.name || 'Guest Lead';
     }
 
     await lead.save();
 
+    const populatedLead = await Lead.findById(lead._id)
+      .populate('assignedTo', 'name username email role')
+      .populate('acceptedBy', 'name username email role');
+
     // Trigger personal email notification if next follow-up is scheduled
-    if (sendEmailNotification && lead.nextFollowUpDate && lead.assignedTo) {
+    if (sendEmailNotification && populatedLead.nextFollowUpDate && populatedLead.assignedTo) {
       try {
-        const handler = await User.findById(lead.assignedTo);
+        const handler = await User.findById(populatedLead.assignedTo);
         if (handler && handler.email) {
           sendFollowUpNotificationEmail({
             handler,
-            lead,
-            followUpDate: lead.nextFollowUpDate,
-            followUpNote: lead.nextFollowUpNote || text.trim(),
+            lead: populatedLead,
+            followUpDate: populatedLead.nextFollowUpDate,
+            followUpNote: populatedLead.nextFollowUpNote || text.trim(),
             loggedBy: active.name
           }).catch(err => console.warn('Background email send error:', err.message));
         }
@@ -565,24 +663,31 @@ router.post('/:id/follow-up', authMiddleware, async (req, res) => {
     const io = req.app.get('socketio');
     if (io) {
       io.emit('lead_follow_up_logged', {
-        leadId: lead._id,
-        remark: lead.remarks[lead.remarks.length - 1],
+        leadId: populatedLead._id,
+        lead: populatedLead,
+        remark: populatedLead.remarks[populatedLead.remarks.length - 1],
         lastFollowUp: {
-          date: lead.lastFollowUpDate,
-          by: lead.lastFollowUpBy,
-          summary: lead.lastFollowUpSummary,
-          channel: lead.lastFollowUpChannel
+          date: populatedLead.lastFollowUpDate,
+          by: populatedLead.lastFollowUpBy,
+          summary: populatedLead.lastFollowUpSummary,
+          channel: populatedLead.lastFollowUpChannel
         },
-        nextFollowUpDate: lead.nextFollowUpDate,
-        status: lead.status
+        nextFollowUpDate: populatedLead.nextFollowUpDate,
+        status: populatedLead.status
+      });
+      io.emit('lead_accepted', {
+        leadId: populatedLead._id,
+        assignedTo: populatedLead.assignedTo?._id || populatedLead.assignedTo,
+        acceptedByName: populatedLead.acceptedByName,
+        acceptedAt: populatedLead.acceptedAt
       });
     }
 
     res.json({
       success: true,
       message: 'Follow-up logged successfully',
-      lead,
-      remarks: lead.remarks
+      lead: populatedLead,
+      remarks: populatedLead.remarks
     });
   } catch (error) {
     console.error('Error logging follow-up:', error);

@@ -113,7 +113,7 @@ const leadSchema = new mongoose.Schema({
   remarks: [{
     type: { 
       type: String, 
-      enum: ['note', 'call_incoming', 'call_outgoing', 'whatsapp_msg', 'whatsapp_call', 'email', 'status_change', 'meeting'], 
+      enum: ['note', 'call_incoming', 'call_outgoing', 'whatsapp_msg', 'whatsapp_call', 'email', 'status_change', 'meeting', 'transfer'], 
       default: 'note' 
     },
     text: { type: String, required: true, trim: true },

@@ -671,6 +671,34 @@ export default function Leads() {
     }
   };
 
+  // Take Initiative on a lead (any staff or admin can claim/take over)
+  const handleTakeInitiative = async (lead) => {
+    if (!lead) return;
+    const prevName = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || 'Team Pool';
+    if (!window.confirm(`Take initiative on this lead from ${prevName}? You will become the primary handler responsible for following up with this customer.`)) {
+      return;
+    }
+
+    try {
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/leads/${lead._id}/take-initiative`,
+        {},
+        getAuthHeaders()
+      );
+      if (res.data.success) {
+        toast.success(res.data.message || 'You have taken initiative on this lead!');
+        if (selectedLeadForDrawer && selectedLeadForDrawer._id === lead._id) {
+          setSelectedLeadForDrawer(res.data.lead);
+        }
+        fetchLeads();
+        fetchReport();
+      }
+    } catch (err) {
+      console.error('Error taking initiative:', err);
+      toast.error(err.response?.data?.message || 'Failed to take initiative on lead');
+    }
+  };
+
   // Filter pending leads
   const filteredPendingLeads = useMemo(() => {
     if (!searchTerm.trim()) return pendingLeads;
@@ -1343,6 +1371,15 @@ export default function Leads() {
                 {displayedActiveLeads.map(lead => {
                   const acceptedUser = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || 'Staff Member';
                   const acceptedRole = lead.assignedTo?.role || lead.acceptedBy?.role || '';
+                  const isMyLead = Boolean(
+                    user && (
+                      lead.assignedTo?._id?.toString() === user._id?.toString() ||
+                      lead.assignedTo?.toString() === user._id?.toString() ||
+                      lead.acceptedBy?._id?.toString() === user._id?.toString() ||
+                      lead.acceptedBy?.toString() === user._id?.toString() ||
+                      (user.name && lead.acceptedByName && lead.acceptedByName.toLowerCase() === user.name.toLowerCase())
+                    )
+                  );
                   return (
                     <div 
                       key={lead._id} 
@@ -1427,17 +1464,31 @@ export default function Leads() {
                             </div>
                           </div>
 
-                          {/* Admin Change / Reassign Button */}
-                          {isAdmin && (
-                            <button
-                              onClick={() => openReassignModal(lead)}
-                              className="ml-auto px-2.5 py-1 bg-white hover:bg-emerald-100 text-indigo-700 text-xs font-bold rounded-lg border border-indigo-200 transition-colors flex items-center gap-1 shadow-2xs cursor-pointer"
-                              title="Change assigned staff member"
-                            >
-                              <ArrowRightLeft className="w-3.5 h-3.5" />
-                              <span>Reassign</span>
-                            </button>
-                          )}
+                          {/* Take Initiative & Admin Change / Reassign Button */}
+                          <div className="ml-auto flex items-center gap-1.5 flex-wrap">
+                            {!isMyLead && (
+                              <button
+                                type="button"
+                                onClick={() => handleTakeInitiative(lead)}
+                                className="px-2.5 py-1 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-amber-950 text-xs font-black rounded-lg shadow-xs transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
+                                title="Take initiative and take over this customer lead"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 fill-current text-amber-900" />
+                                <span>Take Initiative</span>
+                              </button>
+                            )}
+
+                            {isAdmin && (
+                              <button
+                                onClick={() => openReassignModal(lead)}
+                                className="px-2.5 py-1 bg-white hover:bg-emerald-100 text-indigo-700 text-xs font-bold rounded-lg border border-indigo-200 transition-colors flex items-center gap-1 shadow-2xs cursor-pointer"
+                                title="Change assigned staff member"
+                              >
+                                <ArrowRightLeft className="w-3.5 h-3.5" />
+                                <span>Reassign</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {/* Received / Created timestamp */}
@@ -1985,6 +2036,9 @@ export default function Leads() {
           fetchLeads();
           fetchReport();
         }}
+        staffList={staffList}
+        isAdmin={isAdmin}
+        currentUser={user}
       />
     </div>
   );
