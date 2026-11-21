@@ -308,6 +308,21 @@ const bookingSchema = new mongoose.Schema(
     seededAt: {
       type: Date
     },
+
+    // Associated Lead Tracking (Lead to Order conversion pipeline)
+    leadId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Lead",
+      default: null
+    },
+    leadName: {
+      type: String,
+      default: ""
+    },
+    leadPhone: {
+      type: String,
+      default: ""
+    },
   },
   { timestamps: true },
 )

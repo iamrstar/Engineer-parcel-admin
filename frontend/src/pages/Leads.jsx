@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
@@ -39,12 +40,14 @@ import {
   MapPin,
   Inbox,
   Archive,
-  Filter
+  Filter,
+  Package
 } from 'lucide-react';
 import { socket } from '../utils/socket';
 import LeadFollowUpDrawer from '../components/LeadFollowUpDrawer';
 
 export default function Leads() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [pendingLeads, setPendingLeads] = useState([]);
   const [myLeads, setMyLeads] = useState([]);
@@ -1584,6 +1587,15 @@ export default function Leads() {
                             </button>
                           )}
                           <button
+                            type="button"
+                            onClick={() => navigate('/manual-booking', { state: { fromLead: lead } })}
+                            className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+                            title="Convert this inquiry directly into an order with pre-filled details"
+                          >
+                            <Package className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Book Order</span>
+                          </button>
+                          <button
                             onClick={() => handleDecline(lead._id)}
                             className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 text-xs font-bold rounded-lg transition-colors cursor-pointer shrink-0"
                           >
@@ -1751,16 +1763,28 @@ export default function Leads() {
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border leading-none ${dateBadge.badgeClass}`}>
                               {dateBadge.label}
                             </span>
-                            <span className={`inline-flex px-2 py-0.5 text-[9px] font-black rounded uppercase tracking-wider leading-none ${
-                              lead.status === 'Converted' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
-                              lead.status === 'Not Converted' ? 'bg-rose-100 text-rose-800 border border-rose-300' :
-                              lead.status === 'Follow-up Scheduled' ? 'bg-purple-100 text-purple-800 border border-purple-300' :
-                              lead.status === 'Quotation Sent' ? 'bg-amber-100 text-amber-800 border border-amber-300' :
-                              lead.status === 'Contacted' ? 'bg-indigo-100 text-indigo-800 border border-indigo-300' :
-                              'bg-blue-100 text-blue-800 border border-blue-300'
-                            }`}>
-                              {lead.status === 'Accepted' ? 'In Follow-up' : lead.status}
-                            </span>
+                            <div className="flex items-center gap-1">
+                              {lead.convertedToBookingId && (
+                                <Link
+                                  to={`/bookings/${lead.convertedBooking || lead.convertedToBookingId}`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-[9px] font-black rounded shadow-2xs transition-colors"
+                                  title="View associated booking order"
+                                >
+                                  <Package className="w-2.5 h-2.5 text-emerald-200" />
+                                  <span>{lead.convertedToBookingId}</span>
+                                </Link>
+                              )}
+                              <span className={`inline-flex px-2 py-0.5 text-[9px] font-black rounded uppercase tracking-wider leading-none ${
+                                lead.status === 'Converted' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
+                                lead.status === 'Not Converted' ? 'bg-rose-100 text-rose-800 border border-rose-300' :
+                                lead.status === 'Follow-up Scheduled' ? 'bg-purple-100 text-purple-800 border border-purple-300' :
+                                lead.status === 'Quotation Sent' ? 'bg-amber-100 text-amber-800 border border-amber-300' :
+                                lead.status === 'Contacted' ? 'bg-indigo-100 text-indigo-800 border border-indigo-300' :
+                                'bg-blue-100 text-blue-800 border border-blue-300'
+                              }`}>
+                                {lead.status === 'Accepted' ? 'In Follow-up' : lead.status}
+                              </span>
+                            </div>
                           </div>
                         </div>
 
@@ -1913,7 +1937,13 @@ export default function Leads() {
                         <div className="grid grid-cols-2 gap-2 pt-1">
                           <select
                             value={lead.status}
-                            onChange={(e) => handleUpdateStatus(lead._id, e.target.value)}
+                            onChange={(e) => {
+                              const newStatus = e.target.value;
+                              handleUpdateStatus(lead._id, newStatus);
+                              if (newStatus === 'Converted' && !lead.convertedToBookingId) {
+                                toast.success('Lead marked as Converted! Click "Convert & Book Order" to generate EP ID.');
+                              }
+                            }}
                             className="w-full text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
                             <option value="New">New Lead</option>
@@ -1936,6 +1966,31 @@ export default function Leads() {
                             <option value="Cold">❄️ Cold</option>
                           </select>
                         </div>
+                      </div>
+
+                      {/* ORDER CONVERSION CTA: Book Order with pre-filled details or view created EP order */}
+                      <div className="pt-2">
+                        {lead.convertedToBookingId ? (
+                          <Link
+                            to={`/bookings/${lead.convertedBooking || lead.convertedToBookingId}`}
+                            className="w-full py-1.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white text-xs font-black rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98]"
+                            title="View converted order details and tracking"
+                          >
+                            <Package className="w-3.5 h-3.5 text-emerald-200" />
+                            <span>Order: {lead.convertedToBookingId}</span>
+                            <ExternalLink className="w-3 h-3 opacity-80" />
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => navigate('/manual-booking', { state: { fromLead: lead } })}
+                            className="w-full py-1.5 px-3 bg-gradient-to-r from-indigo-600 via-indigo-700 to-emerald-700 hover:from-indigo-700 hover:to-emerald-800 text-white text-xs font-black rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98]"
+                            title="Convert lead to booking: pre-fills customer info and attributes sales incentive to handler"
+                          >
+                            <Package className="w-3.5 h-3.5 text-amber-300" />
+                            <span>Convert & Book Order</span>
+                          </button>
+                        )}
                       </div>
 
                       {/* FAST ACTION BUTTONS: WhatsApp Drawer, Direct WhatsApp, Direct Call */}

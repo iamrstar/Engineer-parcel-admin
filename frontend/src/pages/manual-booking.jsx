@@ -1,15 +1,20 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import toast from "react-hot-toast";
-import { User, CheckCircle2, X, Search, Building, Phone, Mail, MapPin, RefreshCw } from "lucide-react";
+import { User, CheckCircle2, X, Search, Building, Phone, Mail, MapPin, RefreshCw, Sparkles, ArrowRight, Package } from "lucide-react";
 
 export default function ManualBooking() {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const fromLead = location.state?.fromLead || location.state?.lead;
   const isAdmin = user && (!user.role || user.role.toLowerCase() === 'admin' || user.role.toLowerCase() === 'main_admin');
   const [step, setStep] = useState(1);
   const [showPaymentLinkModal, setShowPaymentLinkModal] = useState(false);
   const [formData, setFormData] = useState({
+    leadId: fromLead?._id || "",
     pickupPincode: "",
     deliveryPincode: "",
     serviceType: "Surface",
@@ -110,6 +115,32 @@ export default function ManualBooking() {
     }
     fetchStaff();
   }, [user]);
+
+  // Pre-fill customer details and sales attribution if navigated from a converted Lead
+  useEffect(() => {
+    if (fromLead) {
+      const handlerId = (fromLead.assignedTo && typeof fromLead.assignedTo === 'object')
+        ? fromLead.assignedTo._id
+        : (fromLead.assignedTo || (fromLead.acceptedBy && typeof fromLead.acceptedBy === 'object' ? fromLead.acceptedBy._id : fromLead.acceptedBy) || "");
+      setFormData(prev => ({
+        ...prev,
+        leadId: fromLead._id,
+        senderName: fromLead.name && fromLead.name !== 'Guest Lead' ? fromLead.name : prev.senderName,
+        senderPhone: fromLead.phone || prev.senderPhone,
+        senderEmail: fromLead.email || prev.senderEmail,
+        senderCity: fromLead.pickupCity || prev.senderCity,
+        receiverCity: fromLead.deliveryCity || prev.receiverCity,
+        actualWeight: fromLead.estimatedWeight || prev.actualWeight,
+        chargeableWeight: fromLead.estimatedWeight || prev.chargeableWeight,
+        goodsDescription: fromLead.details?.requirement || fromLead.details?.message || prev.goodsDescription,
+        notes: fromLead.notes ? `Lead Notes: ${fromLead.notes}` : prev.notes,
+        // Lead handler gets sales attribution for incentives!
+        salesAgent: handlerId || prev.salesAgent,
+        handlingAgent: user?._id || prev.handlingAgent,
+      }));
+      toast.success(`Pre-filled from Lead: ${fromLead.name || fromLead.phone}`);
+    }
+  }, [fromLead]);
 
   const fetchStaff = async () => {
     try {
@@ -587,6 +618,7 @@ export default function ManualBooking() {
       }),
       sendPaymentLink,
       createdBy: user?._id,
+      leadId: formData.leadId || fromLead?._id || null,
       salesAgent: formData.isVendorBooking ? null : (formData.salesAgent || null),
       handlingAgent: formData.isVendorBooking ? null : (formData.handlingAgent || null),
       packagingAgent: formData.isVendorBooking ? null : (formData.packagingAgent || null),
@@ -631,6 +663,38 @@ export default function ManualBooking() {
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 bg-white dark:bg-[#1A1A1A] shadow-xl rounded-2xl border border-gray-100 dark:border-white/5 dark:border-white/10 my-8 transition-colors duration-300">
+      {fromLead && (
+        <div className="mb-6 p-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white shadow-lg flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center font-black shrink-0">
+              <Sparkles className="w-5 h-5 text-amber-200" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full bg-white text-emerald-900 text-[10px] font-black uppercase tracking-wider">
+                  Converting Lead to Order
+                </span>
+                <span className="text-xs text-emerald-100 font-mono font-bold">
+                  {fromLead.phone}
+                </span>
+              </div>
+              <h3 className="text-sm font-black mt-0.5">
+                Customer: {fromLead.name || "Guest Lead"} &bull; {fromLead.pickupCity || "Any"} &rarr; {fromLead.deliveryCity || "Any"}
+              </h3>
+              <p className="text-[11px] text-emerald-100 mt-0.5">
+                Customer details pre-filled. When submitted, the generated EP ID will link to this lead, and sales incentive points will be awarded to {fromLead.acceptedByName || fromLead.assignedTo?.name || "assigned agent"}.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/leads')}
+            className="px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer"
+          >
+            Back to Leads
+          </button>
+        </div>
+      )}
       <h1 className="text-3xl font-extrabold mb-8 text-center text-orange-600 dark:text-orange-500">
         Manual Order Entry
       </h1>
@@ -1794,53 +1858,77 @@ export default function ManualBooking() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsManualId(false);
-                setGeneratedId("");
-                setFormData({
-                  pickupPincode: "",
-                  deliveryPincode: "",
-                  serviceType: "Surface",
-                  actualWeight: "",
-                  weightUnit: "kg",
-                  dimensions: [{ length: "", width: "", height: "", actualWeight: "", chargeableWeight: "" }],
-                  boxQuantity: 1,
-                  goodsDescription: "",
-                  declaredValue: "",
-                  senderName: "",
-                  senderPhone: "",
-                  senderEmail: "",
-                  senderAddress: "",
-                  senderAddress2: "",
-                  senderCity: "",
-                  senderState: "",
-                  senderLandmark: "",
-                  receiverName: "",
-                  receiverPhone: "",
-                  receiverEmail: "",
-                  receiverAddress: "",
-                  receiverAddress2: "",
-                  receiverCity: "",
-                  receiverState: "",
-                  receiverLandmark: "",
-                  bookingId: "",
-                  deliveryStatus: "confirmed",
-                  pickupDate: new Date().toISOString().split("T")[0],
-                  pickupSlot: "Anytime",
-                  insuranceRequired: true,
-                  fragile: false,
-                  premiumItemType: "",
-                  notes: "",
-                  totalAmount: "",
-                });
-                setStep(1);
-              }}
-              className="w-full bg-gray-900 text-white font-bold py-4 rounded-xl hover:bg-black transition-all shadow-lg"
-            >
-              Enter Another Booking
-            </button>
+            <div className="flex flex-col gap-3">
+              {generatedId && (
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <Link
+                    to={`/bookings/${generatedId}`}
+                    className="flex-1 bg-orange-600 text-white font-black py-3.5 px-4 rounded-xl hover:bg-orange-700 transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Package className="w-4 h-4" />
+                    <span>View Booking ({generatedId})</span>
+                  </Link>
+                  {formData.leadId && (
+                    <Link
+                      to="/leads"
+                      className="flex-1 bg-emerald-600 text-white font-black py-3.5 px-4 rounded-xl hover:bg-emerald-700 transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>Back to Leads Deck</span>
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsManualId(false);
+                  setGeneratedId("");
+                  setFormData({
+                    leadId: "",
+                    pickupPincode: "",
+                    deliveryPincode: "",
+                    serviceType: "Surface",
+                    actualWeight: "",
+                    weightUnit: "kg",
+                    dimensions: [{ length: "", width: "", height: "", actualWeight: "", chargeableWeight: "" }],
+                    boxQuantity: 1,
+                    goodsDescription: "",
+                    declaredValue: "",
+                    senderName: "",
+                    senderPhone: "",
+                    senderEmail: "",
+                    senderAddress: "",
+                    senderAddress2: "",
+                    senderCity: "",
+                    senderState: "",
+                    senderLandmark: "",
+                    receiverName: "",
+                    receiverPhone: "",
+                    receiverEmail: "",
+                    receiverAddress: "",
+                    receiverAddress2: "",
+                    receiverCity: "",
+                    receiverState: "",
+                    receiverLandmark: "",
+                    bookingId: "",
+                    deliveryStatus: "confirmed",
+                    pickupDate: new Date().toISOString().split("T")[0],
+                    pickupSlot: "Anytime",
+                    insuranceRequired: true,
+                    fragile: false,
+                    premiumItemType: "",
+                    notes: "",
+                    totalAmount: "",
+                  });
+                  setStep(1);
+                }}
+                className="w-full bg-gray-900 text-white font-bold py-3.5 rounded-xl hover:bg-black transition-all shadow-lg cursor-pointer"
+              >
+                Enter Another Booking
+              </button>
+            </div>
           </div>
         )}
       </form>

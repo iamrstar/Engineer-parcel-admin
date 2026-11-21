@@ -1,10 +1,10 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { useParams, useNavigate } from "react-router-dom"
+import { useParams, useNavigate, Link } from "react-router-dom"
 import axios from "axios"
 import toast from "react-hot-toast"
-import { Package, Truck, MapPin, Calendar, Clock, User, Phone, Mail, ChevronRight, Edit2, Save, Trash2, ArrowLeft, CreditCard, XCircle, Tag, Printer, Bike, RefreshCw, CheckCircle2, Lock, AlertTriangle, AlertCircle, Wallet, TrendingUp, TrendingDown, DollarSign } from "lucide-react"
+import { Package, Truck, MapPin, Calendar, Clock, User, Phone, Mail, ChevronRight, Edit2, Save, Trash2, ArrowLeft, ArrowRight, CreditCard, XCircle, Tag, Printer, Bike, RefreshCw, CheckCircle2, Lock, AlertTriangle, AlertCircle, Wallet, TrendingUp, TrendingDown, DollarSign, Sparkles } from "lucide-react"
 import { useAuth } from "../contexts/AuthContext"
 import { getVerificationAttention, getTimeAgo } from "./Bookings"
 
@@ -1199,6 +1199,37 @@ const BookingDetail = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+        {/* Converted Customer Lead Origin Banner */}
+        {booking.leadId && (
+          <div className="lg:col-span-2 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 dark:from-emerald-950/20 dark:via-[#1A1A1A] dark:to-emerald-950/20 border-2 border-emerald-300 dark:border-emerald-500/30 rounded-2xl p-4 shadow-sm flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-black text-base shadow-sm shrink-0">
+                🎯
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    Converted Lead Order
+                  </span>
+                  <span className="px-2 py-0.5 bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 text-[10px] font-black rounded-md border border-emerald-300">
+                    Lead &rarr; Order Pipeline
+                  </span>
+                </div>
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                  Originated from Customer Lead: <strong className="text-emerald-900 dark:text-emerald-100">{booking.leadName || booking.senderDetails?.name}</strong> {booking.leadPhone && <span>({booking.leadPhone})</span>}
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/leads"
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>View In Leads Deck</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        )}
+
         {/* Corporate Partner Account Banner */}
         <div className="lg:col-span-2">
           {booking.isVendorBooking && (booking.partnerName || booking.partnerId || booking.vendorId) ? (

@@ -85,6 +85,7 @@ router.post("/", authMiddleware, uploadPaymentProof.single("paymentProof"), asyn
       handlingAgent = null,
       packagingAgent = null,
       trackingAgent = null,
+      leadId = null,
     } = bodyData;
 
     // Required fields check
@@ -197,9 +198,39 @@ router.post("/", authMiddleware, uploadPaymentProof.single("paymentProof"), asyn
       handlingAgent: isVendorBooking || handlingAgent === "none" || !handlingAgent ? null : handlingAgent,
       packagingAgent: isVendorBooking || packagingAgent === "none" || !packagingAgent ? null : packagingAgent,
       trackingAgent: isVendorBooking || trackingAgent === "none" || !trackingAgent ? null : trackingAgent,
+      leadId: leadId || null,
+      leadName: senderDetails?.name || "",
+      leadPhone: senderDetails?.phone || "",
     });
 
     await newBooking.save();
+
+    // If this booking was created from a converted lead, link EP ID and mark lead Converted
+    if (leadId) {
+      try {
+        const Lead = require("../models/Lead");
+        const leadDoc = await Lead.findById(leadId);
+        if (leadDoc) {
+          leadDoc.status = "Converted";
+          leadDoc.convertedToBookingId = newBooking.bookingId;
+          leadDoc.convertedBooking = newBooking._id;
+          leadDoc.convertedAt = new Date();
+          leadDoc.convertedBy = req.user ? req.user.id : (req.admin ? req.admin.id : null);
+          leadDoc.convertedByName = req.user ? (req.user.name || req.user.username) : (req.admin ? req.admin.name : "Staff");
+          leadDoc.remarks.push({
+            type: "status_change",
+            text: `🎉 Lead converted to Order! Associated EP ID: ${newBooking.bookingId}`,
+            authorName: req.user ? (req.user.name || req.user.username) : "Staff",
+            authorRole: req.user?.role || "staff",
+            createdAt: new Date()
+          });
+          await leadDoc.save();
+          console.log(`✅ Successfully linked Lead ${leadId} with new Booking ${newBooking.bookingId}`);
+        }
+      } catch (leadLinkErr) {
+        console.error("Failed to link lead to booking:", leadLinkErr);
+      }
+    }
 
     // If docket ID (vendorTrackingId) is used, mark it as "used" in inventory
     if (vendorTrackingId) {

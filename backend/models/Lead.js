@@ -90,6 +90,35 @@ const leadSchema = new mongoose.Schema({
     default: ''
   },
 
+  // Converted Order (EP ID) Association
+  convertedToBookingId: {
+    type: String, // e.g. "EP04602"
+    default: ''
+  },
+  convertedBooking: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Booking',
+    default: null
+  },
+  convertedAt: {
+    type: Date,
+    default: null
+  },
+  convertedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    refPath: 'convertedByModel',
+    default: null
+  },
+  convertedByModel: {
+    type: String,
+    enum: ['User', 'Admin'],
+    default: 'User'
+  },
+  convertedByName: {
+    type: String,
+    default: ''
+  },
+
   // Next Follow-up Scheduling
   nextFollowUpDate: {
     type: Date,

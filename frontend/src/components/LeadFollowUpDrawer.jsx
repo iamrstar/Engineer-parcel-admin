@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import {
@@ -29,7 +30,8 @@ import {
   FileText,
   UserCheck,
   ArrowRightLeft,
-  Archive
+  Archive,
+  Package
 } from 'lucide-react';
 
 const formatDateTime = (dateStr) => {
@@ -86,6 +88,7 @@ export default function LeadFollowUpDrawer({
 }) {
   if (!isOpen || !lead) return null;
 
+  const navigate = useNavigate();
   const chatBottomRef = useRef(null);
 
   // Follow-up interaction form state
@@ -291,6 +294,9 @@ export default function LeadFollowUpDrawer({
       );
       if (res.data.success) {
         toast.success(`Status updated to ${newStatus}`);
+        if (newStatus === 'Converted' && !lead.convertedToBookingId) {
+          toast.success('Lead marked Converted! Click "Convert & Book" above to generate the EP ID.');
+        }
         if (onLeadUpdated) onLeadUpdated(res.data.lead);
       }
     } catch (err) {
@@ -427,6 +433,30 @@ export default function LeadFollowUpDrawer({
             </div>
 
             <div className="flex items-center gap-2">
+              {lead.convertedToBookingId ? (
+                <Link
+                  to={`/bookings/${lead.convertedBooking || lead.convertedToBookingId}`}
+                  className="px-3 py-2 bg-emerald-500 hover:bg-emerald-400 text-white rounded-xl transition-all shadow-md flex items-center gap-1.5 text-xs font-black shrink-0"
+                  title="View associated booking order"
+                >
+                  <Package className="w-4 h-4 text-emerald-100" />
+                  <span className="hidden sm:inline">Order: {lead.convertedToBookingId}</span>
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigate('/manual-booking', { state: { fromLead: lead } });
+                  }}
+                  className="px-3 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-amber-950 rounded-xl transition-all shadow-md active:scale-95 flex items-center gap-1.5 text-xs font-black shrink-0 cursor-pointer"
+                  title="Convert lead to booking order with prefilled customer details"
+                >
+                  <Package className="w-4 h-4 text-amber-900" />
+                  <span className="hidden sm:inline">Convert & Book</span>
+                </button>
+              )}
               <a
                 href={whatsappUrl}
                 target="_blank"
@@ -606,7 +636,25 @@ export default function LeadFollowUpDrawer({
           }}
         >
           {/* Customer Details Summary Note */}
-          <div className="mx-auto max-w-md bg-white/95 dark:bg-slate-800/95 backdrop-blur-xs rounded-2xl p-3 border border-slate-200/80 dark:border-slate-700 shadow-xs text-xs space-y-1.5">
+          <div className="mx-auto max-w-md bg-white/95 dark:bg-slate-800/95 backdrop-blur-xs rounded-2xl p-3 border border-slate-200/80 dark:border-slate-700 shadow-xs text-xs space-y-2">
+            {lead.convertedToBookingId && (
+              <div className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 p-2.5 rounded-xl flex items-center justify-between gap-2 shadow-2xs">
+                <div className="flex items-center gap-2">
+                  <Package className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 block uppercase tracking-wider">Converted Order EP ID</span>
+                    <span className="font-mono font-black text-xs text-emerald-950 dark:text-white">{lead.convertedToBookingId}</span>
+                  </div>
+                </div>
+                <Link
+                  to={`/bookings/${lead.convertedBooking || lead.convertedToBookingId}`}
+                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black rounded-lg transition-colors flex items-center gap-1 shrink-0"
+                >
+                  <span>View EP Order</span>
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              </div>
+            )}
             <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
               <span>Customer Details</span>
               <span>Inquiry: {formatDateTime(lead.createdAt)}</span>
