@@ -37,20 +37,22 @@ router.get('/', authMiddleware, async (req, res) => {
     const active = getActiveUser(req);
     if (!active) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
-    // Date Boundary for Fresh Leads: 20 Nov 2026 00:00:00 IST (UTC+5:30 is 2026-11-19T18:30:00.000Z)
-    const NOV_20_START = new Date('2026-11-19T18:30:00.000Z');
+    // Dynamic Rolling Window: Today & Yesterday in Indian Standard Time (IST)
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
 
-    // Auto-archive any pre-20 Nov leads (including leads in pipeline) into Old Leads in DB
+    // Auto-archive any leads created before yesterday (including old pipeline leads) into Old Leads in DB
     await Lead.updateMany(
-      { createdAt: { $lt: NOV_20_START }, isOldLead: { $ne: true } },
-      { $set: { isOldLead: true, markedOldAt: new Date(), markedOldBy: 'System Auto-Archive (Pre-20 Nov)' } }
+      { createdAt: { $lt: startOfYesterday }, isOldLead: { $ne: true } },
+      { $set: { isOldLead: true, markedOldAt: new Date(), markedOldBy: 'System Auto-Archive (Pre-Yesterday)' } }
     );
 
-    // Fetch pending leads that this user has NOT declined, NOT marked as old, and strictly created 20 Nov 2026 onwards
+    // Fetch pending leads that this user has NOT declined, NOT marked as old, strictly created Today or Yesterday
     const pendingLeads = await Lead.find({
       status: 'New',
       isOldLead: { $ne: true },
-      createdAt: { $gte: NOV_20_START },
+      createdAt: { $gte: startOfYesterday },
       declinedBy: { $ne: active._id }
     }).sort({ createdAt: -1 });
 
@@ -62,12 +64,12 @@ router.get('/', authMiddleware, async (req, res) => {
       .populate('acceptedBy', 'name username email role')
       .sort({ createdAt: -1 });
 
-    // Fetch all processed leads AND any pre-20 Nov unaccepted / old leads (for Team and Archive visibility)
+    // Fetch all processed leads AND any pre-yesterday unaccepted / old leads (for Team and Archive visibility)
     const allLeadsRaw = await Lead.find({
       $or: [
         { status: { $ne: 'New' } },
         { isOldLead: true },
-        { createdAt: { $lt: NOV_20_START } }
+        { createdAt: { $lt: startOfYesterday } }
       ]
     })
       .populate('assignedTo', 'name username email role')
@@ -89,8 +91,6 @@ router.get('/', authMiddleware, async (req, res) => {
     const allLeads = allLeadsRaw.map(formatLead);
 
     // Compute follow-up counts
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
     const relevantLeads = active.isAdmin ? allLeads : myLeads;
@@ -99,7 +99,7 @@ router.get('/', authMiddleware, async (req, res) => {
     let upcomingCount = 0;
 
     relevantLeads.forEach(l => {
-      const isOld = l.isOldLead === true || (l.createdAt && new Date(l.createdAt) < NOV_20_START);
+      const isOld = l.isOldLead === true || (l.createdAt && new Date(l.createdAt) < startOfYesterday);
       if (!isOld && l.nextFollowUpDate && l.status !== 'Converted' && l.status !== 'Not Converted') {
         const d = new Date(l.nextFollowUpDate);
         if (d < startOfToday) {

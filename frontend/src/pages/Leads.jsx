@@ -704,13 +704,22 @@ export default function Leads() {
     }
   };
 
-  // Date Boundaries for 20 Nov & 21 Nov 2026 (IST: UTC+5:30)
-  // 20 Nov 2026 00:00:00 IST is 2026-11-19T18:30:00.000Z
-  // 21 Nov 2026 00:00:00 IST is 2026-11-20T18:30:00.000Z
-  const NOV_20_START_MS = new Date('2026-11-19T18:30:00.000Z').getTime();
-  const NOV_21_START_MS = new Date('2026-11-20T18:30:00.000Z').getTime();
+  // Dynamic Rolling Window: Today & Yesterday in Indian Standard Time (IST)
+  const getRollingDates = () => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
+    return {
+      todayMs: startOfToday.getTime(),
+      yesterdayMs: startOfYesterday.getTime(),
+      todayLabel: startOfToday.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+      yesterdayLabel: startOfYesterday.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    };
+  };
 
-  // A lead is an Old Lead if admin explicitly marked isOldLead === true OR createdAt was before 20 Nov
+  const rolling = getRollingDates();
+
+  // A lead is an Old Lead if admin explicitly marked isOldLead === true OR createdAt was before yesterday
   const isLeadOld = (lead) => {
     if (!lead) return true;
     if (lead.isOldLead === true) return true;
@@ -718,7 +727,7 @@ export default function Leads() {
     if (!createdAt) return true;
     const t = new Date(createdAt).getTime();
     if (isNaN(t)) return true;
-    return t < NOV_20_START_MS;
+    return t < rolling.yesterdayMs;
   };
 
   const isFreshLead = (lead) => !isLeadOld(lead);
@@ -735,10 +744,10 @@ export default function Leads() {
     const t = new Date(createdAt).getTime();
     if (isNaN(t)) return { label: 'Old Lead', isOld: true, badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' };
 
-    if (t >= NOV_21_START_MS) {
-      return { label: '🟢 Today (21 Nov)', isOld: false, badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300 font-extrabold shadow-2xs' };
-    } else if (t >= NOV_20_START_MS) {
-      return { label: '🟡 Yesterday (20 Nov)', isOld: false, badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 font-extrabold shadow-2xs' };
+    if (t >= rolling.todayMs) {
+      return { label: `🟢 Today (${rolling.todayLabel})`, isOld: false, badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300 font-extrabold shadow-2xs' };
+    } else if (t >= rolling.yesterdayMs) {
+      return { label: `🟡 Yesterday (${rolling.yesterdayLabel})`, isOld: false, badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 font-extrabold shadow-2xs' };
     } else {
       const d = new Date(createdAt);
       const dateFormatted = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
@@ -756,7 +765,7 @@ export default function Leads() {
 
     const actionText = targetOld 
       ? 'mark this lead as an Old Lead (move into Old Archive)' 
-      : 'restore this lead to the Fresh (20 & 21 Nov) active pipeline';
+      : `restore this lead to the Fresh (${rolling.yesterdayLabel} & ${rolling.todayLabel}) active pipeline`;
 
     if (!window.confirm(`Are you sure you want to ${actionText}?`)) {
       return;
@@ -1006,7 +1015,7 @@ export default function Leads() {
                   </h1>
                   <span className="px-2 py-0.5 bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-full text-[10px] font-black flex items-center gap-1 shadow-2xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    20 & 21 Nov Window
+                    Today & Yesterday ({rolling.yesterdayLabel} & {rolling.todayLabel})
                   </span>
                 </div>
                 <p className="text-slate-500 text-xs mt-0.5 font-medium">
@@ -1069,7 +1078,7 @@ export default function Leads() {
 
         {/* COMPREHENSIVE KPI DASHBOARD METRICS: COMPACT DECK */}
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-          {/* 1. Fresh Leads (20-21 Nov) */}
+          {/* 1. Fresh Leads (Today & Yesterday) */}
           <div 
             onClick={() => { setViewScope('fresh_20_21'); setFollowUpFilter('all'); }}
             className={`cursor-pointer p-2.5 rounded-xl border transition-all text-center flex flex-col justify-between ${
@@ -1077,19 +1086,19 @@ export default function Leads() {
                 ? 'bg-gradient-to-br from-indigo-600 to-indigo-700 text-white border-indigo-600 shadow-sm ring-2 ring-indigo-500/30'
                 : 'bg-white hover:border-indigo-300 border-slate-200 shadow-2xs'
             }`}
-            title="Leads created on 20 Nov or 21 Nov"
+            title={`Leads created Today (${rolling.todayLabel}) or Yesterday (${rolling.yesterdayLabel})`}
           >
             <div className="flex items-center justify-center gap-1">
               <Sparkles className={`w-3 h-3 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-600'}`} />
               <span className={`text-[9px] font-black uppercase tracking-wider ${viewScope === 'fresh_20_21' ? 'text-indigo-100' : 'text-slate-500'}`}>
-                20 & 21 Nov
+                Today & Yesterday
               </span>
             </div>
             <p className={`text-xl font-black my-0.5 ${viewScope === 'fresh_20_21' ? 'text-white' : 'text-indigo-700'}`}>
               {metrics.freshTotal}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'fresh_20_21' ? 'text-indigo-200' : 'text-slate-400'}`}>
-              Active Window
+              {rolling.yesterdayLabel} & {rolling.todayLabel}
             </span>
           </div>
 
@@ -1224,7 +1233,7 @@ export default function Leads() {
                 ? 'bg-slate-700 text-white border-slate-700 shadow-sm ring-2 ring-slate-500/30'
                 : 'bg-white hover:border-slate-400 border-slate-200 shadow-2xs'
             }`}
-            title="Leads created before 20 Nov 2026"
+            title={`Leads created before yesterday (${rolling.yesterdayLabel})`}
           >
             <div className="flex items-center justify-center gap-1">
               <Archive className={`w-3 h-3 ${viewScope === 'old_leads' ? 'text-white' : 'text-slate-500'}`} />
@@ -1236,7 +1245,7 @@ export default function Leads() {
               {metrics.oldTotal}
             </p>
             <span className={`text-[9px] font-bold ${viewScope === 'old_leads' ? 'text-slate-300' : 'text-slate-400'}`}>
-              Pre-20 Nov
+              Before {rolling.yesterdayLabel}
             </span>
           </div>
 
@@ -1275,7 +1284,7 @@ export default function Leads() {
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>🌟 Fresh Leads (20 & 21 Nov)</span>
+            <span>🌟 Fresh Leads ({rolling.yesterdayLabel} & {rolling.todayLabel})</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'fresh_20_21' ? 'bg-indigo-800 text-white' : 'bg-indigo-100 text-indigo-800'}`}>
               {metrics.freshTotal}
             </span>
@@ -1335,7 +1344,7 @@ export default function Leads() {
             }`}
           >
             <Archive className="w-3.5 h-3.5" />
-            <span>📁 Old Leads (Pre-20 Nov)</span>
+            <span>📁 Old Leads (Before {rolling.yesterdayLabel})</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${viewScope === 'old_leads' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-800'}`}>
               {metrics.oldTotal}
             </span>
@@ -1608,11 +1617,11 @@ export default function Leads() {
               <div>
                 <h2 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight flex items-center gap-1.5">
                   <span>
-                    {viewScope === 'fresh_20_21' ? '🌟 Fresh Active Leads (20 & 21 Nov)' :
-                     viewScope === 'old_leads' ? '📁 Old Leads Archive (Pre-20 Nov)' :
+                    {viewScope === 'fresh_20_21' ? `🌟 Fresh Active Leads (${rolling.yesterdayLabel} & ${rolling.todayLabel})` :
+                     viewScope === 'old_leads' ? `📁 Old Leads Archive (Before ${rolling.yesterdayLabel})` :
                      viewScope === 'pending_pool' ? '📥 Pending Pool' :
                      viewScope === 'due_today_overdue' ? '⏰ Due Today & Overdue Follow-ups' :
-                     viewScope === 'active_pipeline' ? '👥 Active Pipeline (Fresh In Follow-Up)' :
+                     viewScope === 'active_pipeline' ? `👥 Active Pipeline (${rolling.yesterdayLabel} & ${rolling.todayLabel})` :
                      viewScope === 'converted' ? '🎯 Converted Leads (Won Deals)' :
                      '🌐 All Team Records'}
                   </span>
@@ -1622,9 +1631,9 @@ export default function Leads() {
                 </h2>
                 <p className="text-[11px] text-slate-500 font-medium">
                   {viewScope === 'fresh_20_21' || viewScope === 'active_pipeline'
-                    ? 'Showing fresh active leads from 20 Nov & 21 Nov. All older pre-20 Nov leads are archived in Old Leads.'
+                    ? `Showing fresh active leads from Today (${rolling.todayLabel}) & Yesterday (${rolling.yesterdayLabel}). Older leads are archived in Old Leads.`
                     : viewScope === 'old_leads'
-                    ? 'Historical leads recorded before 20 Nov 2026.'
+                    ? `Historical leads recorded before ${rolling.yesterdayLabel}.`
                     : 'Leads currently in pipeline or archives.'}
                 </p>
               </div>
@@ -1677,12 +1686,12 @@ export default function Leads() {
                 </div>
                 <h3 className="text-sm font-bold text-slate-800">
                   {viewScope === 'fresh_20_21' || viewScope === 'active_pipeline'
-                    ? 'Pipeline is clear (0 active leads for 20 & 21 Nov)'
+                    ? `Pipeline is clear (0 active leads for ${rolling.yesterdayLabel} & ${rolling.todayLabel})`
                     : 'No leads found in this view'}
                 </h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
                   {viewScope === 'fresh_20_21' || viewScope === 'active_pipeline'
-                    ? 'All historical pre-20 Nov leads have been moved to the Old Leads Archive. Fresh leads will appear here as they arrive.'
+                    ? `All historical leads created before ${rolling.yesterdayLabel} have been moved to the Old Leads Archive. Fresh leads will appear here as they arrive.`
                     : 'Try resetting your search or filter options.'}
                 </p>
                 <div className="flex items-center justify-center gap-2 pt-1">
