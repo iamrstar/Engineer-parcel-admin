@@ -802,7 +802,7 @@ export default function Leads() {
       totalAll,
       freshTotal: freshCombined.length,
       oldTotal: oldCombined.length,
-      pendingTotal: pendingLeads.length,
+      pendingTotal: pendingFresh.length,
       pendingFresh: pendingFresh.length,
       pendingOld: pendingOld.length,
       activeTotal,
@@ -816,17 +816,15 @@ export default function Leads() {
   }, [pendingLeads, allLeads, followUpCounts]);
 
   // Filter pending leads based on viewScope and search/channel filters
+  // REQUIREMENT: OLD LEADS MUST NEVER BE SHOWN IN PENDING!
   const filteredPendingLeads = useMemo(() => {
-    let list = pendingLeads;
-
-    // Filter by viewScope
-    if (viewScope === 'fresh_20_21') {
-      list = list.filter(l => isFreshLead(l));
-    } else if (viewScope === 'old_leads') {
-      list = list.filter(l => isLeadOld(l));
-    } else if (viewScope === 'due_today_overdue' || viewScope === 'active_pipeline' || viewScope === 'converted') {
-      return []; // In these specific active views, don't show pending list unless in pending_pool, fresh, or all_time
+    // If viewing Old Leads or specific pipeline views, hide pending inquiries box completely
+    if (viewScope === 'old_leads' || viewScope === 'due_today_overdue' || viewScope === 'active_pipeline' || viewScope === 'converted') {
+      return [];
     }
+
+    // NEVER show old leads in pending! Only fresh leads (20 & 21 Nov) that are not archived as old leads.
+    let list = pendingLeads.filter(l => !isLeadOld(l));
 
     // Search term
     if (searchTerm.trim()) {
@@ -862,7 +860,11 @@ export default function Leads() {
 
   // Filter active/team leads based on viewScope, filters, and search
   const displayedActiveLeads = useMemo(() => {
-    let list = activeTab === 'my' ? myLeads : allLeads;
+    // For Old Leads archive or All Time view, include any old unaccepted leads so they are archived properly
+    const oldPending = pendingLeads.filter(l => isLeadOld(l));
+    let list = activeTab === 'my' 
+      ? myLeads 
+      : (viewScope === 'old_leads' || viewScope === 'all_time' ? [...allLeads, ...oldPending] : allLeads);
 
     // View scope filter
     if (viewScope === 'fresh_20_21') {
@@ -961,8 +963,7 @@ export default function Leads() {
   };
 
   return (
-    <div className="p-3 sm:p-4.5 bg-slate-50 min-h-screen">
-      <div className="max-w-[1700px] mx-auto space-y-3.5">
+    <div className="space-y-4">
 
         {/* TOP HEADER: Operations Deck Title & Active Work Window */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs">
@@ -1461,102 +1462,102 @@ export default function Leads() {
               </div>
             </div>
 
-            <div className="p-3 sm:p-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+            <div className="p-4 sm:p-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {filteredPendingLeads.map(lead => {
                   const dateBadge = getLeadDateBadge(lead);
                   return (
                     <div 
                       key={lead._id} 
-                      className="border border-blue-200/80 hover:border-blue-400 bg-blue-50/20 hover:bg-white rounded-xl p-3 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-2"
+                      className="border border-blue-200/90 hover:border-blue-400 bg-white rounded-xl p-3.5 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-3"
                     >
                       {/* Customer Name, Phone & Date/Channel Badges */}
-                      <div className="space-y-1">
-                        <div className="flex items-start justify-between gap-1.5">
-                          <div className="min-w-0">
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
                             <h3 className="text-sm font-black text-slate-900 truncate" title={lead.name}>
                               {lead.name || 'Guest Lead'}
                             </h3>
                             {lead.company && (
-                              <span className="text-[10px] font-semibold text-slate-500 flex items-center gap-1 truncate">
-                                <Building className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-                                {lead.company}
+                              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 truncate mt-0.5">
+                                <Building className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{lead.company}</span>
                               </span>
                             )}
                           </div>
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${dateBadge.badgeClass}`}>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 ${dateBadge.badgeClass}`}>
                             {dateBadge.label}
                           </span>
                         </div>
 
-                        {/* Phone Number */}
-                        <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                        {/* Phone Number & Channel */}
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
                           <a 
                             href={`tel:${lead.phone}`}
-                            className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 font-mono"
+                            className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1.5 font-mono"
                           >
-                            <Phone className="w-3 h-3 text-blue-500" />
+                            <Phone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                             <span>{lead.phone}</span>
                           </a>
-                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
                             {lead.channel || lead.source || 'WhatsApp'}
                           </span>
                         </div>
 
                         {/* Route if available */}
                         {(lead.pickupCity || lead.deliveryCity) && (
-                          <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-white/90 px-2 py-1 rounded-lg border border-slate-200/70 truncate">
-                            <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/70 truncate">
+                            <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                             <span className="truncate">{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
                             {lead.estimatedWeight && (
-                              <span className="text-slate-400 font-normal ml-auto text-[10px] shrink-0">({lead.estimatedWeight} kg)</span>
+                              <span className="text-slate-400 font-normal ml-auto text-[11px] shrink-0">({lead.estimatedWeight} kg)</span>
                             )}
                           </div>
                         )}
 
                         {/* Notes / Requirement message */}
                         {(lead.notes || lead.details?.message || lead.details?.requirement) && (
-                          <p className="text-[11px] text-slate-600 italic bg-white/70 px-2 py-1 rounded-lg border border-slate-100 line-clamp-2">
+                          <p className="text-xs text-slate-600 italic bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100 line-clamp-2">
                             "{lead.notes || lead.details?.message || lead.details?.requirement}"
                           </p>
                         )}
                       </div>
 
                       {/* Action Buttons */}
-                      <div className="pt-2 border-t border-blue-100 flex items-center justify-between gap-1.5">
+                      <div className="pt-2.5 border-t border-blue-100 flex items-center justify-between gap-1.5 flex-wrap">
                         <button
                           type="button"
                           onClick={() => setSelectedLeadForDrawer(lead)}
-                          className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1"
+                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-all flex items-center gap-1 shrink-0"
                           title="Open WhatsApp drawer"
                         >
-                          <Clock className="w-3 h-3 text-slate-500" />
+                          <Clock className="w-3.5 h-3.5 text-slate-500" />
                           <span>History</span>
                         </button>
 
-                        <div className="flex items-center gap-1 ml-auto">
+                        <div className="flex items-center gap-1.5 ml-auto">
                           {isAdmin && (
                             <button
                               type="button"
-                              onClick={() => handleToggleOldLead(lead, !isLeadOld(lead))}
-                              className="px-2 py-1 text-slate-600 hover:bg-slate-100 text-[11px] font-bold rounded-lg border border-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
-                              title={isLeadOld(lead) ? "Admin: Restore to Fresh 20-21 Nov pool" : "Admin: Make this an Old Lead"}
+                              onClick={() => handleToggleOldLead(lead, true)}
+                              className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 text-xs font-bold rounded-lg border border-slate-200 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                              title="Move to Old Leads Archive"
                             >
-                              <Archive className="w-3 h-3 text-slate-500" />
-                              <span>{isLeadOld(lead) ? 'Fresh' : 'Make Old'}</span>
+                              <Archive className="w-3.5 h-3.5 text-slate-500" />
+                              <span>Make Old</span>
                             </button>
                           )}
                           <button
                             onClick={() => handleDecline(lead._id)}
-                            className="px-2 py-1 text-rose-600 hover:bg-rose-50 text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
+                            className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 text-xs font-bold rounded-lg transition-colors cursor-pointer shrink-0"
                           >
                             Decline
                           </button>
                           <button
                             onClick={() => handleAccept(lead._id)}
-                            className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black rounded-lg shadow-2xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
+                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-lg shadow-2xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
                           >
-                            <CheckCircle2 className="w-3 h-3" />
+                            <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Accept</span>
                           </button>
                         </div>
@@ -1664,7 +1665,7 @@ export default function Leads() {
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {displayedActiveLeads.map(lead => {
                   const acceptedUser = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || 'Staff Member';
                   const acceptedRole = lead.assignedTo?.role || lead.acceptedBy?.role || '';
@@ -1682,28 +1683,28 @@ export default function Leads() {
                   return (
                     <div 
                       key={lead._id}
-                      className="border border-slate-200/90 hover:border-emerald-400 bg-white rounded-xl p-3 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between gap-2"
+                      className="border border-slate-200/90 hover:border-emerald-400 bg-white rounded-2xl p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3"
                     >
                       {/* Top Row: Customer Name, Date Badge, Status Badge */}
                       <div className="space-y-1.5">
-                        <div className="flex items-start justify-between gap-1.5">
+                        <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <h3 className="text-sm font-black text-slate-900 tracking-tight truncate" title={lead.name}>
                               {lead.name || 'Guest Lead'}
                             </h3>
                             {lead.company && (
-                              <span className="text-[10px] font-semibold text-slate-500 flex items-center gap-1 truncate mt-0.5">
-                                <Building className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-                                {lead.company}
+                              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 truncate mt-0.5">
+                                <Building className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{lead.company}</span>
                               </span>
                             )}
                           </div>
 
-                          <div className="flex flex-col items-end gap-0.5 shrink-0">
-                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border leading-none ${dateBadge.badgeClass}`}>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border leading-none ${dateBadge.badgeClass}`}>
                               {dateBadge.label}
                             </span>
-                            <span className={`inline-flex px-1.5 py-0.5 text-[9px] font-black rounded uppercase tracking-wider leading-none ${
+                            <span className={`inline-flex px-2 py-0.5 text-[9px] font-black rounded uppercase tracking-wider leading-none ${
                               lead.status === 'Converted' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
                               lead.status === 'Not Converted' ? 'bg-rose-100 text-rose-800 border border-rose-300' :
                               lead.status === 'Follow-up Scheduled' ? 'bg-purple-100 text-purple-800 border border-purple-300' :
@@ -1717,84 +1718,89 @@ export default function Leads() {
                         </div>
 
                         {/* Phone Number & Channel Pill */}
-                        <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
                           <a 
                             href={`tel:${lead.phone}`}
-                            className="text-xs font-bold text-slate-800 hover:text-emerald-700 flex items-center gap-1 font-mono"
+                            className="text-xs font-bold text-slate-800 hover:text-emerald-700 flex items-center gap-1.5 font-mono"
                           >
-                            <Phone className="w-3 h-3 text-emerald-600" />
+                            <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                             <span>{lead.phone}</span>
                           </a>
 
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px] font-bold uppercase shrink-0">
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold uppercase shrink-0">
                             {lead.channel || lead.source || 'WhatsApp'}
                           </span>
                         </div>
 
                         {/* Route Tag */}
                         {(lead.pickupCity || lead.deliveryCity) && (
-                          <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200/70 truncate">
-                            <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/70 truncate">
+                            <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                             <span className="truncate">{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
                             {lead.estimatedWeight && (
-                              <span className="text-slate-400 font-normal ml-auto text-[10px] shrink-0">({lead.estimatedWeight} kg)</span>
+                              <span className="text-slate-400 font-normal ml-auto text-[11px] shrink-0">({lead.estimatedWeight} kg)</span>
                             )}
                           </div>
                         )}
 
-                        {/* HANDLER BAR & TAKE INITIATIVE BUTTON */}
-                        <div className="bg-emerald-50/60 hover:bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-100 flex items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black text-[9px] shrink-0">
+                        {/* HANDLER BAR & ACTION BUTTONS */}
+                        <div className="bg-slate-50/90 rounded-xl p-2.5 border border-slate-200/80 space-y-2">
+                          {/* Row 1: Dedicated Handler Info (Full width, no button crunching) */}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-2xs">
                               {acceptedUser.charAt(0).toUpperCase()}
                             </div>
-                            <div className="min-w-0">
-                              <span className="text-[11px] font-bold text-slate-800 truncate block">
-                                {acceptedUser} {acceptedRole && <span className="text-[9px] text-slate-500 font-normal">({acceptedRole})</span>}
+                            <div className="min-w-0 flex-1">
+                              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block leading-none">
+                                Assigned Handler
+                              </span>
+                              <span className="text-xs font-black text-slate-800 truncate block mt-0.5" title={acceptedUser}>
+                                {acceptedUser} {acceptedRole && <span className="text-[10px] text-slate-500 font-normal">({acceptedRole})</span>}
                               </span>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
-                            {!isMyLead && (
+                          {/* Row 2: Take Initiative Button (Prominent, clean, full width) */}
+                          {!isMyLead && (
+                            <button
+                              type="button"
+                              onClick={() => handleTakeInitiative(lead)}
+                              className="w-full py-1.5 px-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-amber-950 text-xs font-black rounded-lg shadow-2xs transition-all flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer"
+                              title="Take initiative and take over this customer lead"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 fill-current text-amber-900 shrink-0" />
+                              <span>Take Initiative</span>
+                            </button>
+                          )}
+
+                          {/* Row 3: Admin Actions (Reassign & Archive Old Lead in 2 equal 50% columns) */}
+                          {isAdmin && (
+                            <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-200/60">
                               <button
                                 type="button"
-                                onClick={() => handleTakeInitiative(lead)}
-                                className="px-2 py-0.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-amber-950 text-[10px] font-black rounded shadow-2xs transition-all flex items-center gap-0.5 active:scale-95 cursor-pointer"
-                                title="Take initiative and take over this customer lead"
-                              >
-                                <Sparkles className="w-2.5 h-2.5 fill-current text-amber-900" />
-                                <span>Take</span>
-                              </button>
-                            )}
-
-                            {isAdmin && (
-                              <button
                                 onClick={() => openReassignModal(lead)}
-                                className="px-1.5 py-0.5 bg-white hover:bg-slate-100 text-slate-600 text-[10px] font-semibold rounded border border-slate-200 transition-colors flex items-center gap-0.5 cursor-pointer"
+                                className="w-full py-1.5 px-2 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg border border-slate-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer truncate"
                                 title="Change assigned staff member"
                               >
-                                <ArrowRightLeft className="w-2.5 h-2.5 text-slate-500" />
-                                <span>Move</span>
+                                <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                <span className="truncate">Reassign</span>
                               </button>
-                            )}
 
-                            {isAdmin && (
                               <button
                                 type="button"
                                 onClick={() => handleToggleOldLead(lead, !isLeadOld(lead))}
-                                className={`px-1.5 py-0.5 text-[10px] font-bold rounded border transition-colors flex items-center gap-0.5 cursor-pointer ${
+                                className={`w-full py-1.5 px-2 text-xs font-bold rounded-lg border transition-colors flex items-center justify-center gap-1.5 cursor-pointer truncate ${
                                   isLeadOld(lead)
                                     ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
-                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                                 }`}
                                 title={isLeadOld(lead) ? "Admin: Restore to Fresh 20-21 Nov Pipeline" : "Admin: Make this an Old Lead (Move to Archive)"}
                               >
-                                <Archive className="w-2.5 h-2.5" />
-                                <span>{isLeadOld(lead) ? 'Make Fresh' : 'Make Old'}</span>
+                                <Archive className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                <span className="truncate">{isLeadOld(lead) ? 'Restore Fresh' : 'Make Old Lead'}</span>
                               </button>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
 
                         {/* NEXT FOLLOW-UP COUNTDOWN BANNER */}
@@ -1802,9 +1808,9 @@ export default function Leads() {
                           {(() => {
                             if (!lead.nextFollowUpDate) {
                               return (
-                                <div className="text-[10px] text-slate-400 italic flex items-center gap-1 py-0.5">
-                                  <Clock className="w-2.5 h-2.5 text-slate-400" />
-                                  <span>No next follow-up</span>
+                                <div className="text-[11px] text-slate-400 italic flex items-center gap-1.5 py-0.5">
+                                  <Clock className="w-3 h-3 text-slate-400" />
+                                  <span>No next follow-up scheduled</span>
                                 </div>
                               );
                             }
@@ -1815,22 +1821,22 @@ export default function Leads() {
                             if (fDate < startOfToday) {
                               const diffDays = Math.ceil((now - fDate) / (1000 * 60 * 60 * 24));
                               return (
-                                <div className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 font-bold text-[10px] border border-rose-200 flex items-center gap-1 animate-pulse truncate">
-                                  <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />
-                                  <span className="truncate">Overdue {diffDays}d ({formatDateTime(fDate)})</span>
+                                <div className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 font-bold text-[11px] border border-rose-200 flex items-center gap-1.5 animate-pulse truncate">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                  <span className="truncate">Overdue by {diffDays}d ({formatDateTime(fDate)})</span>
                                 </div>
                               );
                             } else if (fDate <= endOfToday) {
                               return (
-                                <div className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 font-bold text-[10px] border border-amber-200 flex items-center gap-1 truncate">
-                                  <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+                                <div className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 font-bold text-[11px] border border-amber-200 flex items-center gap-1.5 truncate">
+                                  <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                   <span className="truncate">Due Today at {formatTimeOnly(fDate)}</span>
                                 </div>
                               );
                             } else {
                               return (
-                                <div className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 font-semibold text-[10px] border border-emerald-200 flex items-center gap-1 truncate">
-                                  <Calendar className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <div className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-900 font-semibold text-[11px] border border-emerald-200 flex items-center gap-1.5 truncate">
+                                  <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                   <span className="truncate">{formatDateTime(fDate)}</span>
                                 </div>
                               );
@@ -1840,10 +1846,10 @@ export default function Leads() {
 
                         {/* LAST FOLLOW-UP SNIPPET */}
                         {lead.lastFollowUpDate && (
-                          <div className="bg-slate-50 px-2 py-1 rounded-lg border border-slate-200/80 text-[10px]">
-                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-600">
+                          <div className="bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/80 text-xs">
+                            <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
                               <span className="flex items-center gap-1 text-emerald-800 font-bold truncate">
-                                <MessageSquare className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                                <MessageSquare className="w-3 h-3 text-emerald-600 shrink-0" />
                                 {lead.lastFollowUpBy?.name || 'Staff'}:
                               </span>
                               <span className="text-slate-400 font-normal shrink-0 ml-1">
@@ -1857,11 +1863,11 @@ export default function Leads() {
                         )}
 
                         {/* Status & Temperature Selectors */}
-                        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                        <div className="grid grid-cols-2 gap-2 pt-1">
                           <select
                             value={lead.status}
                             onChange={(e) => handleUpdateStatus(lead._id, e.target.value)}
-                            className="w-full text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer h-7"
+                            className="w-full text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
                             <option value="New">New Lead</option>
                             <option value="Accepted">Accepted</option>
@@ -1875,7 +1881,7 @@ export default function Leads() {
                           <select
                             value={lead.temperature || 'None'}
                             onChange={(e) => handleUpdateTemperature(lead._id, e.target.value)}
-                            className="w-full text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer h-7"
+                            className="w-full text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
                           >
                             <option value="None">Temp: None</option>
                             <option value="Hot">🔥 Hot</option>
@@ -1886,15 +1892,15 @@ export default function Leads() {
                       </div>
 
                       {/* FAST ACTION BUTTONS: WhatsApp Drawer, Direct WhatsApp, Direct Call */}
-                      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100">
+                      <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100">
                         <button
                           type="button"
                           onClick={() => setSelectedLeadForDrawer(lead)}
-                          className="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 shadow-2xs active:scale-95 cursor-pointer"
+                          className="py-2 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
                         >
-                          <MessageSquare className="w-3 h-3" />
+                          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                           <span>History</span>
-                          <span className="px-1 py-0.1 rounded-full bg-emerald-800 text-white text-[9px]">
+                          <span className="px-1.5 py-0.2 rounded-full bg-emerald-800 text-white text-[10px]">
                             {(lead.remarks || []).length}
                           </span>
                         </button>
@@ -1903,17 +1909,17 @@ export default function Leads() {
                           href={`https://wa.me/${(lead.phone || '').replace(/\D/g, '').startsWith('91') ? (lead.phone || '').replace(/\D/g, '') : `91${(lead.phone || '').replace(/\D/g, '')}`}?text=${encodeURIComponent(`Hello ${lead.name || ''}, this is ${user?.name || 'Engineers Parcel'}. Following up regarding your inquiry!`)}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="py-1.5 px-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
+                          className="py-2 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
                         >
-                          <MessageSquare className="w-3 h-3 fill-emerald-600 text-emerald-600" />
+                          <MessageSquare className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600 shrink-0" />
                           <span>WhatsApp</span>
                         </a>
 
                         <a
                           href={`tel:${lead.phone}`}
-                          className="py-1.5 px-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
+                          className="py-2 px-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
                         >
-                          <Phone className="w-3 h-3 fill-blue-600 text-blue-600" />
+                          <Phone className="w-3.5 h-3.5 fill-blue-600 text-blue-600 shrink-0" />
                           <span>Call</span>
                         </a>
                       </div>
@@ -1924,8 +1930,6 @@ export default function Leads() {
             )}
           </div>
         </div>
-
-      </div>
 
       {/* Add Lead Modal */}
       {isAddModalOpen && (

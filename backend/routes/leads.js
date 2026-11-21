@@ -37,9 +37,14 @@ router.get('/', authMiddleware, async (req, res) => {
     const active = getActiveUser(req);
     if (!active) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
-    // Fetch pending leads that this user has NOT declined
+    // Date Boundary for Fresh Leads: 20 Nov 2026 00:00:00 IST (UTC+5:30 is 2026-11-19T18:30:00.000Z)
+    const NOV_20_START = new Date('2026-11-19T18:30:00.000Z');
+
+    // Fetch pending leads that this user has NOT declined, NOT marked as old, and strictly created 20 Nov 2026 onwards
     const pendingLeads = await Lead.find({
       status: 'New',
+      isOldLead: { $ne: true },
+      createdAt: { $gte: NOV_20_START },
       declinedBy: { $ne: active._id }
     }).sort({ createdAt: -1 });
 
@@ -51,9 +56,13 @@ router.get('/', authMiddleware, async (req, res) => {
       .populate('acceptedBy', 'name username email role')
       .sort({ createdAt: -1 });
 
-    // Fetch all processed leads (for Admins and Team visibility)
+    // Fetch all processed leads AND any pre-20 Nov unaccepted / old leads (for Team and Archive visibility)
     const allLeadsRaw = await Lead.find({
-      status: { $ne: 'New' }
+      $or: [
+        { status: { $ne: 'New' } },
+        { isOldLead: true },
+        { createdAt: { $lt: NOV_20_START } }
+      ]
     })
       .populate('assignedTo', 'name username email role')
       .populate('acceptedBy', 'name username email role')
