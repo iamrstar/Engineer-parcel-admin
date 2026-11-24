@@ -41,7 +41,11 @@ import {
   Inbox,
   Archive,
   Filter,
-  Package
+  Package,
+  MoreVertical,
+  Table,
+  LayoutGrid,
+  Eye
 } from 'lucide-react';
 import { socket } from '../utils/socket';
 import LeadFollowUpDrawer from '../components/LeadFollowUpDrawer';
@@ -79,6 +83,16 @@ export default function Leads() {
   const [searchTerm, setSearchTerm] = useState('');
   // View mode scope: 'fresh_20_21' (20 & 21 Nov - DEFAULT), 'pending_pool', 'due_today_overdue', 'active_pipeline', 'converted', 'old_leads' (pre-20 Nov), 'all_time'
   const [viewScope, setViewScope] = useState('fresh_20_21');
+
+  // Display Mode: 'table' (Investrow CRM style - DEFAULT) vs 'cards' (Card Deck)
+  const [displayMode, setDisplayMode] = useState('table');
+  // Selected lead for the Three-Dots Action Modal (Screenshot 3)
+  const [threeDotLead, setThreeDotLead] = useState(null);
+  // Additional filter states
+  const [temperatureFilter, setTemperatureFilter] = useState('all'); // 'all', 'Hot', 'Warm', 'Cold', 'Untagged'
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [statusPill, setStatusPill] = useState('all'); // 'all', 'fresh', 'new', 'in_followup', 'contacted', 'scheduled', 'quotation', 'converted', 'lost', 'old_leads'
 
   // Selected lead for WhatsApp-style Follow-up Slide-over Drawer
   const [selectedLeadForDrawer, setSelectedLeadForDrawer] = useState(null);
@@ -143,6 +157,13 @@ export default function Leads() {
       minute: '2-digit',
       hour12: true
     });
+  };
+
+  const formatTimeOnly = (dateStr) => {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
   };
 
   const fetchLeads = async (showRefreshIndicator = false) => {
@@ -992,6 +1013,143 @@ export default function Leads() {
     return list;
   }, [viewScope, activeTab, allLeads, myLeads, followUpFilter, statusFilter, channelFilter, sourceFilter, staffFilter, searchTerm]);
 
+  // Unified Leads list for Investrow-style Table View
+  const tableLeads = useMemo(() => {
+    // Combine pending and active leads according to active tab ('my' vs 'all')
+    const baseList = activeTab === 'my' 
+      ? myLeads 
+      : [...pendingLeads, ...allLeads];
+
+    // Deduplicate by _id
+    const seen = new Set();
+    let list = [];
+    for (const lead of baseList) {
+      if (!lead || !lead._id) continue;
+      const idStr = lead._id.toString();
+      if (!seen.has(idStr)) {
+        seen.add(idStr);
+        list.push(lead);
+      }
+    }
+
+    // Status Pill Filter (Screenshot 1 top horizontal pills)
+    if (statusPill === 'fresh') {
+      list = list.filter(l => isFreshLead(l));
+    } else if (statusPill === 'new') {
+      list = list.filter(l => l.status === 'New' && !isLeadOld(l));
+    } else if (statusPill === 'in_followup') {
+      list = list.filter(l => l.status === 'Accepted' && !isLeadOld(l));
+    } else if (statusPill === 'contacted') {
+      list = list.filter(l => l.status === 'Contacted');
+    } else if (statusPill === 'scheduled') {
+      list = list.filter(l => l.status === 'Follow-up Scheduled');
+    } else if (statusPill === 'quotation') {
+      list = list.filter(l => l.status === 'Quotation Sent');
+    } else if (statusPill === 'converted') {
+      list = list.filter(l => l.status === 'Converted');
+    } else if (statusPill === 'lost') {
+      list = list.filter(l => l.status === 'Not Converted');
+    } else if (statusPill === 'old_leads') {
+      list = list.filter(l => isLeadOld(l));
+    } else if (statusPill === 'all') {
+      // By default if viewScope is set:
+      if (viewScope === 'fresh_20_21') {
+        list = list.filter(l => isFreshLead(l));
+      } else if (viewScope === 'pending_pool') {
+        list = list.filter(l => l.status === 'New' && !isLeadOld(l));
+      } else if (viewScope === 'active_pipeline') {
+        list = list.filter(l => isFreshLead(l) && l.status !== 'Converted' && l.status !== 'Not Converted');
+      } else if (viewScope === 'due_today_overdue') {
+        const now = new Date();
+        const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+        list = list.filter(l => isFreshLead(l) && l.nextFollowUpDate && new Date(l.nextFollowUpDate) <= endOfToday && l.status !== 'Converted' && l.status !== 'Not Converted');
+      } else if (viewScope === 'converted') {
+        list = list.filter(l => l.status === 'Converted');
+      } else if (viewScope === 'old_leads') {
+        list = list.filter(l => isLeadOld(l));
+      }
+    }
+
+    // Status dropdown filter
+    if (statusFilter !== 'all') {
+      list = list.filter(l => l.status === statusFilter);
+    }
+
+    // Channel dropdown filter
+    if (channelFilter !== 'all') {
+      list = list.filter(l => (l.channel || 'WhatsApp Message') === channelFilter);
+    }
+
+    // Source dropdown filter
+    if (sourceFilter !== 'all') {
+      if (sourceFilter === 'Website') {
+        list = list.filter(l => l.source !== 'Admin Leads');
+      } else {
+        list = list.filter(l => l.source === sourceFilter);
+      }
+    }
+
+    // Temperature / Priority dropdown filter
+    if (temperatureFilter !== 'all') {
+      if (temperatureFilter === 'Untagged') {
+        list = list.filter(l => !l.temperature || l.temperature === 'None');
+      } else {
+        list = list.filter(l => l.temperature === temperatureFilter);
+      }
+    }
+
+    // Staff dropdown filter
+    if (staffFilter !== 'all') {
+      if (staffFilter === 'unassigned') {
+        list = list.filter(l => !l.assignedTo && !l.acceptedByName);
+      } else {
+        list = list.filter(l => {
+          const name = l.acceptedByName || l.assignedTo?.name || l.assignedTo?.username;
+          return name === staffFilter;
+        });
+      }
+    }
+
+    // Date range filter
+    if (dateFrom) {
+      const fromTime = new Date(dateFrom).setHours(0, 0, 0, 0);
+      list = list.filter(l => {
+        const t = new Date(l.createdAt).getTime();
+        return !isNaN(t) && t >= fromTime;
+      });
+    }
+    if (dateTo) {
+      const toTime = new Date(dateTo).setHours(23, 59, 59, 999);
+      list = list.filter(l => {
+        const t = new Date(l.createdAt).getTime();
+        return !isNaN(t) && t <= toTime;
+      });
+    }
+
+    // Search term
+    if (searchTerm.trim()) {
+      const term = searchTerm.toLowerCase();
+      list = list.filter(l => 
+        l.name?.toLowerCase().includes(term) || 
+        l.phone?.includes(term) ||
+        l.email?.toLowerCase().includes(term) ||
+        l.company?.toLowerCase().includes(term) ||
+        l.pickupCity?.toLowerCase().includes(term) ||
+        l.deliveryCity?.toLowerCase().includes(term) ||
+        l.acceptedByName?.toLowerCase().includes(term) ||
+        l.assignedTo?.name?.toLowerCase().includes(term) ||
+        l.assignedTo?.username?.toLowerCase().includes(term) ||
+        l.source?.toLowerCase().includes(term) ||
+        l.status?.toLowerCase().includes(term) ||
+        l.convertedToBookingId?.toLowerCase().includes(term) ||
+        (l._id && l._id.slice(-4).toLowerCase().includes(term))
+      );
+    }
+
+    // Sort: newest first
+    return list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }, [allLeads, pendingLeads, myLeads, activeTab, statusPill, viewScope, statusFilter, channelFilter, sourceFilter, temperatureFilter, staffFilter, dateFrom, dateTo, searchTerm]);
+
   const getSourceBadge = (source) => {
     if (!isAdmin && source === 'Admin Leads') return null;
     const isSourceAdmin = source === 'Admin Leads';
@@ -1015,12 +1173,12 @@ export default function Leads() {
           <div>
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 sm:w-10 sm:h-10 bg-gradient-to-tr from-indigo-600 to-indigo-700 text-white rounded-xl flex items-center justify-center font-black shadow-sm shadow-indigo-200 shrink-0">
-                <Users className="h-5 w-5" />
+                <FileText className="h-5 w-5" />
               </div>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-                    Lead Management & Follow-Up Deck
+                    Lead Management
                   </h1>
                   <span className="px-2 py-0.5 bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-full text-[10px] font-black flex items-center gap-1 shadow-2xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -1037,10 +1195,41 @@ export default function Leads() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* View Switcher: Table View vs Card View */}
+            <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setDisplayMode('table')}
+                className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                  displayMode === 'table'
+                    ? 'bg-white text-indigo-700 shadow-xs font-black'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Investrow CRM Table View"
+              >
+                <Table className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Table View</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDisplayMode('cards')}
+                className={`px-2.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                  displayMode === 'cards'
+                    ? 'bg-white text-indigo-700 shadow-xs font-black'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Card Deck View"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Cards View</span>
+              </button>
+            </div>
+
             <button
               onClick={() => fetchLeads(true)}
               disabled={isRefreshing}
-              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-all shadow-2xs flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all shadow-2xs flex items-center gap-1.5 text-xs font-bold cursor-pointer"
               title="Refresh Leads"
             >
               <RotateCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-indigo-600' : ''}`} />
@@ -1049,12 +1238,60 @@ export default function Leads() {
 
             <button
               onClick={() => setIsAddModalOpen(true)}
-              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-black shadow-sm shadow-indigo-200 transition-all active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white px-3.5 py-1.5 rounded-xl text-xs font-black shadow-sm shadow-orange-200 transition-all active:scale-95 cursor-pointer"
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Lead</span>
+              <Plus className="h-4 w-4" />
+              <span>+ Add Lead</span>
             </button>
           </div>
+        </div>
+
+        {/* SUB-TABS: All Leads, Website Leads LIVE, My Leads (Screenshot 1) */}
+        <div className="flex items-center gap-2 border-b border-slate-200 pb-1">
+          <button
+            onClick={() => { setActiveTab('all'); setSourceFilter('all'); }}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'all' && sourceFilter !== 'Website'
+                ? 'bg-indigo-50 text-indigo-800 border-b-2 border-indigo-600 font-black'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>All Leads</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200 text-slate-800 font-black">
+              {metrics.totalAll}
+            </span>
+          </button>
+
+          <button
+            onClick={() => { setActiveTab('all'); setSourceFilter(sourceFilter === 'Website' ? 'all' : 'Website'); }}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+              sourceFilter === 'Website'
+                ? 'bg-amber-50 text-amber-900 border-b-2 border-amber-500 font-black'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+            <span>Website Leads</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 text-amber-900 font-black">
+              LIVE
+            </span>
+          </button>
+
+          <button
+            onClick={() => { setActiveTab('my'); setSourceFilter('all'); }}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'my'
+                ? 'bg-emerald-50 text-emerald-800 border-b-2 border-emerald-600 font-black'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>My Assigned Leads</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-black">
+              {myLeads.length}
+            </span>
+          </button>
         </div>
 
         {/* OVERDUE FOLLOW-UP ALERT BANNER */}
@@ -1371,18 +1608,18 @@ export default function Leads() {
           </button>
         </div>
 
-        {/* SEARCH, CHANNELS, & STAFF CHIPS FILTER BAR */}
-        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-            {/* Search Input */}
-            <div className="relative flex-1 max-w-md">
+        {/* INVESTROW-STYLE SEARCH, SERVICES, STATUS, PRIORITY & USERS FILTER BAR (Screenshots 1 & 2) */}
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+            {/* 1. Search Input */}
+            <div className="lg:col-span-4 relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search by customer name, phone, route, notes..."
+                placeholder="Search leads by name, phone, route, notes, ID..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full pl-9 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 h-9"
               />
               {searchTerm && (
                 <button 
@@ -1394,15 +1631,14 @@ export default function Leads() {
               )}
             </div>
 
-            {/* Quick Dropdown Filters */}
-            <div className="flex items-center gap-2 flex-wrap text-xs">
-              {/* Channel Filter */}
+            {/* 2. All Services / Channels dropdown */}
+            <div className="lg:col-span-2">
               <select
                 value={channelFilter}
                 onChange={(e) => setChannelFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-7"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-9 truncate"
               >
-                <option value="all">All Channels</option>
+                <option value="all">All Services</option>
                 <option value="WhatsApp Message">💬 WhatsApp Message</option>
                 <option value="WhatsApp Call">📞 WhatsApp Call</option>
                 <option value="Phone Call">📱 Direct Phone Call</option>
@@ -1410,78 +1646,412 @@ export default function Leads() {
                 <option value="Referral">🤝 Referral</option>
                 <option value="Walk-in">🏢 Walk-in</option>
               </select>
+            </div>
 
-              {/* Status Filter */}
+            {/* 3. All Statuses dropdown */}
+            <div className="lg:col-span-2">
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-7"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-9 truncate"
               >
                 <option value="all">All Statuses</option>
-                <option value="Accepted">Accepted / Follow-Up</option>
-                <option value="Contacted">Contacted</option>
-                <option value="Follow-up Scheduled">Follow-up Scheduled</option>
-                <option value="Quotation Sent">Quotation Sent</option>
+                <option value="New">🆕 New (Pending Pool)</option>
+                <option value="Accepted">⚡ Accepted / In Follow-up</option>
+                <option value="Contacted">📞 Contacted</option>
+                <option value="Follow-up Scheduled">📅 Follow-up Scheduled</option>
+                <option value="Quotation Sent">📋 Quotation Sent</option>
                 <option value="Converted">✅ Converted (Won)</option>
                 <option value="Not Converted">❌ Lost</option>
               </select>
+            </div>
 
-              {(channelFilter !== 'all' || statusFilter !== 'all' || staffFilter !== 'all' || sourceFilter !== 'all' || searchTerm) && (
-                <button
-                  onClick={() => {
-                    setChannelFilter('all');
-                    setStatusFilter('all');
-                    setStaffFilter('all');
-                    setSourceFilter('all');
-                    setSearchTerm('');
-                  }}
-                  className="px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                  Reset
-                </button>
-              )}
+            {/* 4. Priority / Call Status dropdown */}
+            <div className="lg:col-span-2">
+              <select
+                value={temperatureFilter}
+                onChange={(e) => setTemperatureFilter(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-9 truncate"
+              >
+                <option value="all">All Call Status</option>
+                <option value="Hot">🔥 Hot Lead</option>
+                <option value="Warm">☀️ Warm Lead</option>
+                <option value="Cold">❄️ Cold Lead</option>
+                <option value="Untagged">⚪ Untagged</option>
+              </select>
+            </div>
+
+            {/* 5. All Users / Staff dropdown */}
+            <div className="lg:col-span-2">
+              <select
+                value={staffFilter}
+                onChange={(e) => setStaffFilter(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-9 truncate"
+              >
+                <option value="all">All Users</option>
+                <option value="unassigned">Unassigned (Pending)</option>
+                {staffList.map((st) => (
+                  <option key={st._id} value={st.name || st.username}>
+                    {st.name || st.username} {st.role ? `(${st.role})` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* Staff Quick Filter Chips */}
-          {staffBreakdown.list.length > 0 && (
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1 text-xs">
-              <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider mr-1 flex items-center gap-1">
-                <UserCheck className="w-3 h-3 text-emerald-600" />
-                Staff Filter:
+          {/* Date Filter & Clear Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                <Calendar className="w-3 h-3 text-indigo-600" />
+                Date Range:
               </span>
-              <button
-                onClick={() => setStaffFilter('all')}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                  staffFilter === 'all'
-                    ? 'bg-slate-900 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                All Team ({staffBreakdown.totalCount})
-              </button>
-              {staffBreakdown.list.map(({ name, count }) => (
+              <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200">
+                <span className="text-[10px] font-bold text-slate-400 uppercase">From</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-slate-700 outline-none cursor-pointer"
+                />
+              </div>
+              <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200">
+                <span className="text-[10px] font-bold text-slate-400 uppercase">To</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-slate-700 outline-none cursor-pointer"
+                />
+              </div>
+              {(dateFrom || dateTo) && (
                 <button
-                  key={name}
-                  onClick={() => setStaffFilter(staffFilter === name ? 'all' : name)}
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                    staffFilter === name
-                      ? 'bg-emerald-600 text-white shadow-2xs'
-                      : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200'
-                  }`}
+                  type="button"
+                  onClick={() => { setDateFrom(''); setDateTo(''); }}
+                  className="text-xs text-rose-600 hover:text-rose-800 font-bold px-1.5 cursor-pointer"
                 >
-                  <span>{name}</span>
-                  <span className={`px-1 py-0.1 rounded-full text-[9px] ${
-                    staffFilter === name ? 'bg-emerald-800 text-white' : 'bg-emerald-200 text-emerald-900'
-                  }`}>
-                    {count}
-                  </span>
+                  Clear Dates
                 </button>
-              ))}
+              )}
             </div>
-          )}
+
+            {(channelFilter !== 'all' || statusFilter !== 'all' || temperatureFilter !== 'all' || staffFilter !== 'all' || searchTerm || dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChannelFilter('all');
+                  setStatusFilter('all');
+                  setTemperatureFilter('all');
+                  setStaffFilter('all');
+                  setDateFrom('');
+                  setDateTo('');
+                  setSearchTerm('');
+                }}
+                className="px-2.5 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer ml-auto"
+              >
+                <X className="w-3 h-3" />
+                Reset Filters
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* STATUS QUICK PILLS ROW (MATCHING SCREENSHOT 1) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto py-1 text-xs no-scrollbar">
+          {[
+            { id: 'all', label: 'All', count: tableLeads.length },
+            { id: 'new', label: 'New', count: metrics.pendingTotal },
+            { id: 'contacted', label: 'Contacted', count: allLeads.filter(l => l.status === 'Contacted').length },
+            { id: 'in_followup', label: 'Interested', count: metrics.activeTotal },
+            { id: 'scheduled', label: 'Meeting', count: metrics.dueTodayTotal + metrics.overdueTotal },
+            { id: 'quotation', label: 'Documents', count: allLeads.filter(l => l.status === 'Quotation Sent').length },
+            { id: 'converted', label: 'Converted', count: metrics.convertedTotal },
+            { id: 'lost', label: 'Lost', count: metrics.lostTotal },
+            { id: 'old_leads', label: `Old Leads (${metrics.oldTotal})`, count: metrics.oldTotal },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              onClick={() => {
+                setStatusPill(pill.id);
+                if (pill.id === 'old_leads') setViewScope('old_leads');
+                else if (pill.id === 'all') setViewScope('fresh_20_21');
+              }}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+                statusPill === pill.id
+                  ? 'bg-blue-600 text-white shadow-xs font-black ring-2 ring-blue-500/30'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              <span>{pill.label}</span>
+              {pill.id !== 'old_leads' && (
+                <span className={`px-1.5 py-0.1 rounded-full text-[10px] ${
+                  statusPill === pill.id ? 'bg-blue-800 text-white font-black' : 'bg-slate-100 text-slate-600'
+                }`}>
+                  {pill.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* MAIN DISPLAY: TABLE VIEW (INVESTROW CRM STYLE) OR CARD DECK VIEW */}
+        {displayMode === 'table' ? (
+          /* =========================================================================
+             INVESTROW-STYLE COMPACT TABLE VIEW (Screenshots 1 & 2)
+             ========================================================================= */
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[1050px]">
+                <thead>
+                  <tr className="bg-slate-50/90 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                    <th className="py-3 px-3.5">ID</th>
+                    <th className="py-3 px-3.5">NAME</th>
+                    <th className="py-3 px-3.5">MOBILE</th>
+                    <th className="py-3 px-3.5">SOURCE</th>
+                    <th className="py-3 px-3.5">PRODUCT</th>
+                    <th className="py-3 px-3.5">STATUS</th>
+                    <th className="py-3 px-3.5">ASSIGNED</th>
+                    <th className="py-3 px-3.5">NEXT FOLLOW-UP</th>
+                    <th className="py-3 px-3.5 text-center">ACTION</th>
+                    <th className="py-3 px-3.5">EMAIL</th>
+                    <th className="py-3 px-3.5">CITY</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {tableLeads.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="py-14 text-center text-slate-400">
+                        <Archive className="w-9 h-9 mx-auto text-slate-300 mb-2" />
+                        <p className="font-bold text-slate-800 text-sm">No leads match your current filter</p>
+                        <p className="text-xs text-slate-400 mt-0.5">Try resetting the filters or switching date range.</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    tableLeads.map((lead) => {
+                      const shortId = `LEAD-${(lead._id || '').slice(-4).toUpperCase()}`;
+                      const assignedName = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || (lead.status === 'New' ? 'Unassigned' : 'Staff');
+                      const dateBadge = getLeadDateBadge(lead);
+
+                      return (
+                        <tr 
+                          key={lead._id}
+                          className="hover:bg-indigo-50/40 transition-colors group"
+                        >
+                          {/* 1. ID */}
+                          <td className="py-3 px-3.5 font-mono text-xs font-black text-indigo-600 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLeadForDrawer(lead)}
+                              className="hover:underline flex items-center gap-1 cursor-pointer"
+                              title="Open discussion & details drawer"
+                            >
+                              <span>{lead.convertedToBookingId || shortId}</span>
+                            </button>
+                          </td>
+
+                          {/* 2. NAME & PRIORITY */}
+                          <td className="py-3 px-3.5">
+                            <div className="flex flex-col min-w-[130px]">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedLeadForDrawer(lead)}
+                                className="font-black text-slate-900 group-hover:text-indigo-900 text-left hover:underline cursor-pointer truncate"
+                                title={lead.name}
+                              >
+                                {lead.name || 'Guest Lead'}
+                              </button>
+                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                {lead.temperature && lead.temperature !== 'None' ? (
+                                  <span className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-black border leading-none ${
+                                    lead.temperature === 'Hot' ? 'bg-rose-50 text-rose-700 border-rose-300' :
+                                    lead.temperature === 'Warm' ? 'bg-amber-50 text-amber-700 border-amber-300' :
+                                    'bg-sky-50 text-sky-700 border-sky-300'
+                                  }`}>
+                                    {lead.temperature === 'Hot' ? '🔥 Hot' : lead.temperature === 'Warm' ? '☀️ Warm' : '❄️ Cold'}
+                                  </span>
+                                ) : null}
+                                {lead.company && (
+                                  <span className="text-[10px] text-slate-500 font-semibold truncate max-w-[110px]" title={lead.company}>
+                                    {lead.company}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 3. MOBILE */}
+                          <td className="py-3 px-3.5 font-mono text-xs font-bold text-slate-800 whitespace-nowrap">
+                            <a
+                              href={`tel:${lead.phone}`}
+                              className="flex items-center gap-1.5 hover:text-emerald-700"
+                              title="Click to call"
+                            >
+                              <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>{lead.phone}</span>
+                            </a>
+                          </td>
+
+                          {/* 4. SOURCE */}
+                          <td className="py-3 px-3.5 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              {lead.channel || lead.source || 'WhatsApp'}
+                            </span>
+                          </td>
+
+                          {/* 5. PRODUCT / ROUTE */}
+                          <td className="py-3 px-3.5 text-xs text-slate-700 font-medium whitespace-nowrap">
+                            {(lead.pickupCity || lead.deliveryCity) ? (
+                              <div className="flex items-center gap-1">
+                                <span className="font-bold text-slate-800">{lead.pickupCity || 'Any'}</span>
+                                <span className="text-slate-400">&rarr;</span>
+                                <span className="font-bold text-slate-800">{lead.deliveryCity || 'Any'}</span>
+                                {lead.estimatedWeight && <span className="text-slate-400 text-[10px]">({lead.estimatedWeight} kg)</span>}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">Domestic Courier</span>
+                            )}
+                          </td>
+
+                          {/* 6. STATUS */}
+                          <td className="py-3 px-3.5 whitespace-nowrap">
+                            <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                              lead.status === 'Converted' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
+                              lead.status === 'Not Converted' ? 'bg-rose-100 text-rose-800 border border-rose-300' :
+                              lead.status === 'Follow-up Scheduled' ? 'bg-purple-100 text-purple-800 border border-purple-300' :
+                              lead.status === 'Quotation Sent' ? 'bg-amber-100 text-amber-800 border border-amber-300' :
+                              lead.status === 'Contacted' ? 'bg-indigo-100 text-indigo-800 border border-indigo-300' :
+                              lead.status === 'New' ? 'bg-amber-50 text-amber-800 border border-amber-300' :
+                              'bg-blue-100 text-blue-800 border border-blue-300'
+                            }`}>
+                              {lead.status === 'Accepted' ? 'In Follow-up' : lead.status}
+                            </span>
+                          </td>
+
+                          {/* 7. ASSIGNED */}
+                          <td className="py-3 px-3.5 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                              <div className="w-5 h-5 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-black text-[10px]">
+                                {assignedName.charAt(0).toUpperCase()}
+                              </div>
+                              <span className="truncate max-w-[120px]">{assignedName}</span>
+                            </div>
+                          </td>
+
+                          {/* 8. NEXT FOLLOW-UP */}
+                          <td className="py-3 px-3.5 whitespace-nowrap">
+                            {lead.nextFollowUpDate ? (
+                              (() => {
+                                const now = new Date();
+                                const fDate = new Date(lead.nextFollowUpDate);
+                                const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                                const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+                                if (fDate < startOfToday) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300">
+                                      Overdue ({fDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })})
+                                    </span>
+                                  );
+                                } else if (fDate <= endOfToday) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
+                                      Today ({formatTimeOnly(fDate)})
+                                    </span>
+                                  );
+                                } else {
+                                  return (
+                                    <span className="text-slate-600 font-semibold text-[11px]">
+                                      {formatDateTime(fDate)}
+                                    </span>
+                                  );
+                                }
+                              })()
+                            ) : (
+                              <span className="text-slate-400 font-semibold">—</span>
+                            )}
+                          </td>
+
+                          {/* 9. ACTION ICONS (MATCHING SCREENSHOT 2) */}
+                          <td className="py-3 px-3.5">
+                            <div className="flex items-center justify-center gap-1">
+                              {/* Call Icon */}
+                              <a
+                                href={`tel:${lead.phone}`}
+                                className="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition-all cursor-pointer"
+                                title="Direct Call"
+                              >
+                                <PhoneCall className="w-3.5 h-3.5" />
+                              </a>
+
+                              {/* WhatsApp Icon */}
+                              <a
+                                href={`https://wa.me/${(lead.phone || '').replace(/\D/g, '').startsWith('91') ? (lead.phone || '').replace(/\D/g, '') : `91${(lead.phone || '').replace(/\D/g, '')}`}?text=${encodeURIComponent(`Hello ${lead.name || ''}, this is ${user?.name || 'Engineers Parcel'}. Following up regarding your inquiry!`)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition-all cursor-pointer"
+                                title="Send WhatsApp Message"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
+                              </a>
+
+                              {/* View Details / Drawer Icon */}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedLeadForDrawer(lead)}
+                                className="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 flex items-center justify-center transition-all cursor-pointer relative"
+                                title="Open Discussion & History Drawer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                {(lead.remarks || []).length > 0 && (
+                                  <span className="absolute -top-1 -right-1 px-1 py-0.1 rounded-full bg-blue-600 text-white text-[8px] font-black">
+                                    {lead.remarks.length}
+                                  </span>
+                                )}
+                              </button>
+
+                              {/* Book Order Icon */}
+                              <button
+                                type="button"
+                                onClick={() => navigate('/manual-booking', { state: { fromLead: lead } })}
+                                className="w-7 h-7 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 flex items-center justify-center transition-all cursor-pointer"
+                                title="Convert & Book Order (EP ID)"
+                              >
+                                <Package className="w-3.5 h-3.5" />
+                              </button>
+
+                              {/* Three-Dots Menu Button (Screenshot 3 trigger) */}
+                              <button
+                                type="button"
+                                onClick={() => setThreeDotLead(lead)}
+                                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-all cursor-pointer"
+                                title="More Actions & Follow-up Options"
+                              >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+
+                          {/* 10. EMAIL */}
+                          <td className="py-3 px-3.5 text-slate-500 font-medium truncate max-w-[150px]">
+                            {lead.email || '—'}
+                          </td>
+
+                          {/* 11. CITY */}
+                          <td className="py-3 px-3.5 text-slate-600 font-medium whitespace-nowrap">
+                            {lead.pickupCity || lead.deliveryCity || '—'}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          /* =========================================================================
+             CARD DECK VIEW (ORIGINAL CARDS WITH KPI DASHBOARD)
+             ========================================================================= */
+          <>
 
         {/* SECTION 1: PENDING INQUIRIES POOL (PROMINENT FULL-WIDTH NOTIFICATION) */}
         {filteredPendingLeads.length > 0 && (
@@ -2093,6 +2663,276 @@ export default function Leads() {
             )}
           </div>
         </div>
+        </>
+      )}
+
+      {/* THREE-DOTS ACTION MODAL (MATCHING SCREENSHOT 3) */}
+      {threeDotLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-100 relative max-h-[92vh] overflow-y-auto space-y-4">
+            {/* Header: Name, Mobile, Route / Product */}
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900">
+                  {threeDotLead.name || 'Guest Lead'}
+                </h3>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  {threeDotLead.phone} • {threeDotLead.pickupCity ? `${threeDotLead.pickupCity} → ${threeDotLead.deliveryCity}` : 'Domestic Express Courier'} {threeDotLead.temperature && threeDotLead.temperature !== 'None' ? `• ${threeDotLead.temperature} Lead` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setThreeDotLead(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Quick Priority & Status Updater */}
+            <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-bold">
+                <span className="text-slate-500 uppercase tracking-wider">
+                  Update Status & Priority
+                </span>
+                <span className="text-indigo-700">
+                  Handler: {threeDotLead.acceptedByName || threeDotLead.assignedTo?.name || 'Unassigned'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={threeDotLead.status}
+                  onChange={(e) => {
+                    const newStatus = e.target.value;
+                    handleUpdateStatus(threeDotLead._id, newStatus);
+                    setThreeDotLead({ ...threeDotLead, status: newStatus });
+                  }}
+                  className="w-full text-xs font-bold bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 outline-none cursor-pointer truncate"
+                >
+                  <option value="New">🆕 New (Pending)</option>
+                  <option value="Accepted">⚡ Accepted (Follow-up)</option>
+                  <option value="Contacted">📞 Contacted</option>
+                  <option value="Follow-up Scheduled">📅 Scheduled</option>
+                  <option value="Quotation Sent">📋 Quotation</option>
+                  <option value="Converted">✅ Converted (Won)</option>
+                  <option value="Not Converted">❌ Lost</option>
+                </select>
+
+                <select
+                  value={threeDotLead.temperature || 'None'}
+                  onChange={(e) => {
+                    const newTemp = e.target.value;
+                    handleUpdateTemperature(threeDotLead._id, newTemp);
+                    setThreeDotLead({ ...threeDotLead, temperature: newTemp });
+                  }}
+                  className={`w-full text-xs font-black rounded-lg px-2 py-1.5 outline-none cursor-pointer border truncate ${
+                    threeDotLead.temperature === 'Hot' ? 'bg-rose-50 border-rose-300 text-rose-800' :
+                    threeDotLead.temperature === 'Warm' ? 'bg-amber-50 border-amber-300 text-amber-800' :
+                    threeDotLead.temperature === 'Cold' ? 'bg-sky-50 border-sky-300 text-sky-800' :
+                    'bg-white border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <option value="Hot">🔥 Hot Lead</option>
+                  <option value="Warm">☀️ Warm Lead</option>
+                  <option value="Cold">❄️ Cold Lead</option>
+                  <option value="None">⚪ Temp: None</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 2-Column Action Tiles Grid (Matching Screenshot 3) */}
+            <div className="grid grid-cols-2 gap-2.5">
+              {/* 1. View Detail */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeadForDrawer(threeDotLead);
+                  setThreeDotLead(null);
+                }}
+                className="p-3 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl border border-slate-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <Eye className="w-5 h-5 text-indigo-600" />
+                <span className="text-xs font-black">View Detail</span>
+              </button>
+
+              {/* 2. Call Now */}
+              <a
+                href={`tel:${threeDotLead.phone}`}
+                onClick={() => setThreeDotLead(null)}
+                className="p-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded-xl border border-emerald-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 text-center"
+              >
+                <PhoneCall className="w-5 h-5 text-emerald-600" />
+                <span className="text-xs font-black">Call Now</span>
+              </a>
+
+              {/* 3. Schedule Call */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeadForDrawer(threeDotLead);
+                  setThreeDotLead(null);
+                }}
+                className="p-3 bg-sky-50 hover:bg-sky-100 text-sky-900 rounded-xl border border-sky-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <Clock className="w-5 h-5 text-sky-600" />
+                <span className="text-xs font-black">Schedule Call</span>
+              </button>
+
+              {/* 4. WhatsApp / Meet */}
+              <a
+                href={`https://wa.me/${(threeDotLead.phone || '').replace(/\D/g, '').startsWith('91') ? (threeDotLead.phone || '').replace(/\D/g, '') : `91${(threeDotLead.phone || '').replace(/\D/g, '')}`}?text=${encodeURIComponent(`Hello ${threeDotLead.name || ''}, this is ${user?.name || 'Engineers Parcel'}. Following up regarding your inquiry!`)}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setThreeDotLead(null)}
+                className="p-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded-xl border border-emerald-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 text-center"
+              >
+                <MessageSquare className="w-5 h-5 fill-emerald-600 text-emerald-600" />
+                <span className="text-xs font-black">WhatsApp / Meet</span>
+              </a>
+
+              {/* 5. Tasks / Remarks */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeadForDrawer(threeDotLead);
+                  setThreeDotLead(null);
+                }}
+                className="p-3 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl border border-slate-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <Calendar className="w-5 h-5 text-indigo-500" />
+                <span className="text-xs font-black">Tasks & Notes</span>
+              </button>
+
+              {/* 6. Log Follow-up */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeadForDrawer(threeDotLead);
+                  setThreeDotLead(null);
+                }}
+                className="p-3 bg-purple-50 hover:bg-purple-100 text-purple-900 rounded-xl border border-purple-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <PhoneIncoming className="w-5 h-5 text-purple-600" />
+                <span className="text-xs font-black">Log Follow-up</span>
+              </button>
+
+              {/* 7. Activity Log */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeadForDrawer(threeDotLead);
+                  setThreeDotLead(null);
+                }}
+                className="p-3 bg-blue-50 hover:bg-blue-100 text-blue-900 rounded-xl border border-blue-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <Clock className="w-5 h-5 text-blue-600" />
+                <span className="text-xs font-black">Activity Log ({(threeDotLead.remarks || []).length})</span>
+              </button>
+
+              {/* 8. Send Email */}
+              <a
+                href={threeDotLead.email ? `mailto:${threeDotLead.email}` : `tel:${threeDotLead.phone}`}
+                onClick={() => setThreeDotLead(null)}
+                className="p-3 bg-slate-50 hover:bg-slate-100 text-slate-800 rounded-xl border border-slate-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 text-center"
+              >
+                <Mail className="w-5 h-5 text-slate-600" />
+                <span className="text-xs font-black">Send Email</span>
+              </a>
+
+              {/* 9. Edit Lead */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeadForDrawer(threeDotLead);
+                  setThreeDotLead(null);
+                }}
+                className="p-3 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl border border-amber-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <FileText className="w-5 h-5 text-amber-600" />
+                <span className="text-xs font-black">Edit Lead</span>
+              </button>
+
+              {/* 10. Assign Lead / Take Initiative */}
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    openReassignModal(threeDotLead);
+                    setThreeDotLead(null);
+                  }}
+                  className="p-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded-xl border border-indigo-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+                >
+                  <ArrowRightLeft className="w-5 h-5 text-indigo-600" />
+                  <span className="text-xs font-black">Assign Lead</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleTakeInitiative(threeDotLead);
+                    setThreeDotLead(null);
+                  }}
+                  className="p-3 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl border border-amber-200/80 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+                >
+                  <Sparkles className="w-5 h-5 text-amber-600" />
+                  <span className="text-xs font-black">Take Initiative</span>
+                </button>
+              )}
+
+              {/* 11. Convert to Customer (Book Order with EP ID) */}
+              <button
+                type="button"
+                onClick={() => {
+                  navigate('/manual-booking', { state: { fromLead: threeDotLead } });
+                  setThreeDotLead(null);
+                }}
+                className="p-3 bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white rounded-xl shadow-xs transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <Package className="w-5 h-5 text-emerald-100" />
+                <span className="text-xs font-black">Convert to Order</span>
+              </button>
+
+              {/* 12. Delete / Archive Lead */}
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleOldLead(threeDotLead, !isLeadOld(threeDotLead));
+                    setThreeDotLead(null);
+                  }}
+                  className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl border border-slate-300 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+                >
+                  <Archive className="w-5 h-5 text-slate-600" />
+                  <span className="text-xs font-black">{isLeadOld(threeDotLead) ? 'Restore Lead' : 'Make Old Lead'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDecline(threeDotLead._id);
+                    setThreeDotLead(null);
+                  }}
+                  className="p-3 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl border border-rose-200 transition-all flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95"
+                >
+                  <Trash2 className="w-5 h-5 text-rose-600" />
+                  <span className="text-xs font-black">Decline Lead</span>
+                </button>
+              )}
+            </div>
+
+            {/* Close Button */}
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setThreeDotLead(null)}
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Lead Modal */}
       {isAddModalOpen && (
