@@ -48,6 +48,18 @@ router.get('/', authMiddleware, async (req, res) => {
       { $set: { isOldLead: true, markedOldAt: new Date(), markedOldBy: 'System Auto-Archive (Pre-Yesterday)' } }
     );
 
+    // Sync all incoming leads without an explicit admin/staff creator to 'Website'
+    await Lead.updateMany(
+      {
+        $or: [
+          { createdBy: null },
+          { createdBy: { $exists: false } },
+          { source: { $in: ['Admin Leads', null, ''] }, createdByName: { $in: ['', null] } }
+        ]
+      },
+      { $set: { source: 'Website' } }
+    );
+
     // Fetch pending leads that this user has NOT declined, NOT marked as old, strictly created Today or Yesterday
     const pendingLeads = await Lead.find({
       status: 'New',

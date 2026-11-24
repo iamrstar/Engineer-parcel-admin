@@ -5,7 +5,7 @@ const leadSchema = new mongoose.Schema({
   phone: { type: String, required: true, trim: true },
   email: { type: String, default: '', trim: true },
   company: { type: String, default: '', trim: true },
-  source: { type: String, default: 'Admin Leads' },
+  source: { type: String, default: 'Website' },
   channel: { 
     type: String, 
     enum: ['WhatsApp Message', 'WhatsApp Call', 'Phone Call', 'Website', 'Referral', 'Walk-in', 'Other'],
