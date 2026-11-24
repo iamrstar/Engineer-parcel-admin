@@ -113,12 +113,12 @@ export default function Leads() {
     phone: '',
     email: '',
     company: '',
-    channel: 'WhatsApp Message',
+    channel: 'Website',
     pickupCity: '',
     deliveryCity: '',
     estimatedWeight: '',
     estimatedValue: '',
-    source: 'Admin Leads',
+    source: 'Website',
     status: 'Accepted',
     temperature: 'Warm',
     assignedTo: '', // Staff ID or '' for unassigned
@@ -1807,7 +1807,7 @@ export default function Leads() {
                     <th className="py-3 px-3.5">ID</th>
                     <th className="py-3 px-3.5">NAME</th>
                     <th className="py-3 px-3.5">MOBILE</th>
-                    <th className="py-3 px-3.5">SOURCE</th>
+                    <th className="py-3 px-3.5">SOURCE / RECEIVED</th>
                     <th className="py-3 px-3.5">PRODUCT</th>
                     <th className="py-3 px-3.5">STATUS</th>
                     <th className="py-3 px-3.5">ASSIGNED</th>
@@ -1891,7 +1891,7 @@ export default function Leads() {
                             </a>
                           </td>
 
-                          {/* 4. SOURCE (Origin & Channel) */}
+                          {/* 4. SOURCE & RECEIVED TIMESTAMP */}
                           <td className="py-3 px-3.5 whitespace-nowrap">
                             <div className="flex flex-col items-start">
                               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
@@ -1905,9 +1905,15 @@ export default function Leads() {
                                  lead.source === 'Referral' ? '🤝 Referral' :
                                  '🌐 Website'}
                               </span>
-                              {lead.channel && (
+                              {lead.channel && lead.channel !== 'Website' && lead.channel !== 'Direct' && (
                                 <span className="text-[10px] text-slate-400 font-medium mt-0.5">
                                   via {lead.channel}
+                                </span>
+                              )}
+                              {lead.createdAt && (
+                                <span className="text-[10px] text-slate-500 font-semibold mt-1 flex items-center gap-1 font-mono">
+                                  <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span>{formatDateTime(lead.createdAt)}</span>
                                 </span>
                               )}
                             </div>
@@ -2144,6 +2150,13 @@ export default function Leads() {
                             {lead.source === 'Admin Leads' ? 'Admin Desk' : (lead.source || 'Website')}
                           </span>
                         </div>
+
+                        {lead.createdAt && (
+                          <div className="text-[10px] text-slate-500 font-semibold flex items-center gap-1 font-mono">
+                            <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span>Received: {formatDateTime(lead.createdAt)}</span>
+                          </div>
+                        )}
 
                         {/* Route if available */}
                         {(lead.pickupCity || lead.deliveryCity) && (
@@ -2434,6 +2447,13 @@ export default function Leads() {
                           </span>
                         </div>
 
+                        {lead.createdAt && (
+                          <div className="text-[10px] text-slate-500 font-semibold flex items-center gap-1 font-mono">
+                            <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span>Received: {formatDateTime(lead.createdAt)}</span>
+                          </div>
+                        )}
+
                         {/* Route Tag */}
                         {(lead.pickupCity || lead.deliveryCity) && (
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/70 truncate">
@@ -2692,7 +2712,7 @@ export default function Leads() {
                   {threeDotLead.name || 'Guest Lead'}
                 </h3>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  {threeDotLead.phone} • {threeDotLead.pickupCity ? `${threeDotLead.pickupCity} → ${threeDotLead.deliveryCity}` : 'Domestic Express Courier'} {threeDotLead.temperature && threeDotLead.temperature !== 'None' ? `• ${threeDotLead.temperature} Lead` : ''}
+                  {threeDotLead.phone} • {threeDotLead.pickupCity ? `${threeDotLead.pickupCity} → ${threeDotLead.deliveryCity}` : 'Domestic Express Courier'} • 🌐 {threeDotLead.source || 'Website'} {threeDotLead.createdAt ? `• 📅 ${formatDateTime(threeDotLead.createdAt)}` : ''}
                 </p>
               </div>
               <button

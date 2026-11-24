@@ -57,7 +57,7 @@ router.get('/', authMiddleware, async (req, res) => {
           { source: { $in: ['Admin Leads', null, ''] }, createdByName: { $in: ['', null] } }
         ]
       },
-      { $set: { source: 'Website' } }
+      { $set: { source: 'Website', channel: 'Website' } }
     );
 
     // Fetch pending leads that this user has NOT declined, NOT marked as old, strictly created Today or Yesterday

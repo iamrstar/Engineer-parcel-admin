@@ -425,9 +425,15 @@ export default function LeadFollowUpDrawer({
                       {lead.pickupCity || 'Anywhere'} → {lead.deliveryCity || 'Anywhere'}
                     </span>
                   )}
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-950/40 text-[10px] font-bold text-emerald-300 uppercase tracking-wider">
-                    {lead.channel || lead.source || 'WhatsApp'}
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-950/40 text-[10px] font-bold text-emerald-200 border border-emerald-500/30 uppercase tracking-wider">
+                    🌐 {lead.source === 'Admin Leads' ? 'Admin Desk' : (lead.source || 'Website')}
                   </span>
+                  {lead.createdAt && (
+                    <span className="flex items-center gap-1 text-[10px] text-emerald-200/90 font-mono">
+                      <Clock className="w-3 h-3 text-emerald-300" />
+                      {new Date(lead.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

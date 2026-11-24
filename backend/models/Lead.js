@@ -8,8 +8,8 @@ const leadSchema = new mongoose.Schema({
   source: { type: String, default: 'Website' },
   channel: { 
     type: String, 
-    enum: ['WhatsApp Message', 'WhatsApp Call', 'Phone Call', 'Website', 'Referral', 'Walk-in', 'Other'],
-    default: 'WhatsApp Message' 
+    enum: ['Website', 'WhatsApp Message', 'WhatsApp Call', 'Phone Call', 'Referral', 'Walk-in', 'Other'],
+    default: 'Website' 
   },
   pickupCity: { type: String, default: '', trim: true },
   deliveryCity: { type: String, default: '', trim: true },
