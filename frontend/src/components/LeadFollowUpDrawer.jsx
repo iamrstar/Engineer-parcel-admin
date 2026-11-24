@@ -662,19 +662,56 @@ export default function LeadFollowUpDrawer({
               </div>
             )}
             <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <span>Customer Details</span>
+              <span>Customer & Inquiry Details</span>
               <span>Inquiry: {formatDateTime(lead.createdAt)}</span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-slate-700 dark:text-slate-300">
               <div>Phone: <span className="font-bold text-slate-900 dark:text-white">{lead.phone}</span></div>
               {lead.email && <div>Email: <span className="font-bold">{lead.email}</span></div>}
-              {lead.pickupCity && <div>From: <span className="font-bold">{lead.pickupCity}</span></div>}
-              {lead.deliveryCity && <div>To: <span className="font-bold">{lead.deliveryCity}</span></div>}
-              {lead.estimatedWeight && <div>Weight: <span className="font-bold">{lead.estimatedWeight}</span></div>}
+              {(lead.pickupCity || lead.details?.fromCity) && (
+                <div>From: <span className="font-bold">{lead.pickupCity || lead.details?.fromCity}</span></div>
+              )}
+              {(lead.deliveryCity || lead.details?.toCity) && (
+                <div>To: <span className="font-bold">{lead.deliveryCity || lead.details?.toCity}</span></div>
+              )}
+              {(lead.estimatedWeight || lead.details?.weight) && (
+                <div>Weight: <span className="font-bold">{lead.estimatedWeight || lead.details?.weight} {lead.details?.unit || ''}</span></div>
+              )}
+              {lead.details?.dimensions && lead.details?.dimensions !== 'xx' && (
+                <div>Dimensions: <span className="font-bold">{lead.details.dimensions}</span></div>
+              )}
+              {lead.details?.chargeableWeight && (
+                <div>Chargeable Wt: <span className="font-bold text-indigo-600">{lead.details.chargeableWeight} kg</span></div>
+              )}
+              {lead.details?.moveSize && (
+                <div>Move Size: <span className="font-bold text-emerald-600">{lead.details.moveSize}</span></div>
+              )}
+              {lead.details?.distance && (
+                <div>Distance: <span className="font-bold">{lead.details.distance}</span></div>
+              )}
             </div>
-            {lead.notes && (
-              <div className="mt-1 pt-1.5 border-t border-slate-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 italic">
-                "{lead.notes}"
+
+            {/* Inventory Items for Relocation / Quote Home */}
+            {lead.details?.items && Object.entries(lead.details.items).some(([_, qty]) => Number(qty) > 0) && (
+              <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                  Inventory Items ({lead.details.moveSize || 'Relocation'}):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(lead.details.items)
+                    .filter(([_, qty]) => Number(qty) > 0)
+                    .map(([item, qty]) => (
+                      <span key={item} className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold">
+                        {item}: {qty}
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {(lead.notes || lead.details?.message) && (
+              <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 italic text-xs">
+                "{lead.notes || lead.details?.message}"
               </div>
             )}
           </div>

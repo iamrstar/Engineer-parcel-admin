@@ -166,6 +166,100 @@ export default function Leads() {
     return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
   };
 
+  // Helper to identify exactly which website inquiry page/feature the lead originated from
+  const getLeadOriginInfo = (lead) => {
+    if (!lead) return { page: 'Website Direct', badge: '🌐 Website Direct', category: 'general', color: 'bg-blue-50 text-blue-700 border-blue-200', product: 'Domestic Courier', detailsText: '' };
+    const d = lead.details || {};
+
+    // 1. Quote Home (House Shifting / Vehicle Relocation)
+    if (d.moveSize || d.items) {
+      const isBike = d.moveSize?.toLowerCase().includes('bike');
+      const isCar = d.moveSize?.toLowerCase().includes('car');
+      return {
+        page: 'Quote Home',
+        badge: isBike ? '🏍️ Quote Home (Bike)' : isCar ? '🚗 Quote Home (Car)' : '🏠 Quote Home (Shifting)',
+        category: 'quote_home',
+        color: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        product: d.moveSize || 'House Shifting',
+        detailsText: d.distance ? `Distance: ${d.distance}` : (d.items ? `${Object.values(d.items).reduce((a, b) => a + Number(b || 0), 0)} items` : '')
+      };
+    }
+
+    // 2. Price Estimator (Volumetric Weight Calculator)
+    if (d.dimensions || d.chargeableWeight || (d.unit && d.weight)) {
+      const wt = d.chargeableWeight || d.weight;
+      const dims = d.dimensions && d.dimensions !== 'xx' ? `[${d.dimensions}]` : '';
+      return {
+        page: 'Price Estimator',
+        badge: '📐 Price Estimator',
+        category: 'price_estimator',
+        color: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        product: `Price Estimator ${wt ? `(${wt} kg)` : ''}`,
+        detailsText: `${d.weight || ''} ${d.unit || 'kg'} ${dims} ${d.chargeableWeight ? `→ Chargeable: ${d.chargeableWeight} kg` : ''}`.trim()
+      };
+    }
+
+    // 3. Instant Quote (Route Rate Calculator)
+    if (d.fromCity || d.toCity) {
+      const from = d.fromCity?.trim() || 'Any';
+      const to = d.toCity?.trim() || 'Any';
+      const wt = d.weight ? `(${d.weight})` : '';
+      return {
+        page: 'Instant Quote',
+        badge: '⚡ Instant Quote',
+        category: 'instant_quote',
+        color: 'bg-amber-50 text-amber-800 border-amber-200',
+        product: `${from} → ${to}`,
+        detailsText: `${from} → ${to} ${wt}`.trim(),
+        fromCity: from,
+        toCity: to,
+        weight: d.weight
+      };
+    }
+
+    // 4. Promo Discount Popup (10% Off Claim)
+    if (d.message && d.message.toLowerCase().includes('10% off')) {
+      return {
+        page: 'Promo Claim',
+        badge: '🎁 Promo Offer',
+        category: 'promo_claim',
+        color: 'bg-purple-50 text-purple-800 border-purple-200',
+        product: '10% First Shipment Offer',
+        detailsText: d.message
+      };
+    }
+
+    // 5. Explicit route entered in pickupCity / deliveryCity
+    if (lead.pickupCity || lead.deliveryCity) {
+      const from = lead.pickupCity?.trim() || 'Any';
+      const to = lead.deliveryCity?.trim() || 'Any';
+      const wt = lead.estimatedWeight ? `(${lead.estimatedWeight} kg)` : '';
+      const isAdminDesk = lead.source === 'Admin Leads' || lead.source === 'Admin Desk';
+      return {
+        page: isAdminDesk ? 'Admin Desk' : 'Instant Route',
+        badge: isAdminDesk ? '🏢 Admin Desk' : '⚡ Instant Quote',
+        category: isAdminDesk ? 'admin_desk' : 'instant_quote',
+        color: isAdminDesk ? 'bg-purple-50 text-purple-800 border-purple-200' : 'bg-amber-50 text-amber-800 border-amber-200',
+        product: `${from} → ${to}`,
+        detailsText: `${from} → ${to} ${wt}`.trim(),
+        fromCity: from,
+        toCity: to,
+        weight: lead.estimatedWeight
+      };
+    }
+
+    // 6. Generic Website Direct Inquiry
+    const isAdminDesk = lead.source === 'Admin Leads' || lead.source === 'Admin Desk';
+    return {
+      page: isAdminDesk ? 'Admin Desk' : 'Website Direct',
+      badge: isAdminDesk ? '🏢 Admin Desk' : '🌐 Website Direct',
+      category: isAdminDesk ? 'admin_desk' : 'general',
+      color: isAdminDesk ? 'bg-purple-50 text-purple-800 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200',
+      product: 'Domestic Courier',
+      detailsText: lead.notes || 'Direct Callback Inquiry'
+    };
+  };
+
   const fetchLeads = async (showRefreshIndicator = false) => {
     if (showRefreshIndicator) setIsRefreshing(true);
     try {
@@ -897,9 +991,19 @@ export default function Leads() {
       );
     }
 
-    // Channel filter
+    // Channel / Service feature filter
     if (channelFilter !== 'all') {
-      list = list.filter(l => (l.channel || 'WhatsApp Message') === channelFilter);
+      if (channelFilter === 'instant_quote') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'instant_quote');
+      } else if (channelFilter === 'price_estimator') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'price_estimator');
+      } else if (channelFilter === 'quote_home') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'quote_home');
+      } else if (channelFilter === 'promo_claim') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'promo_claim');
+      } else {
+        list = list.filter(l => (l.channel || 'Website') === channelFilter || l.source === channelFilter);
+      }
     }
 
     return list;
@@ -969,9 +1073,19 @@ export default function Leads() {
       list = list.filter(l => l.status === statusFilter);
     }
 
-    // Channel filter
+    // Channel / Service feature filter
     if (channelFilter !== 'all') {
-      list = list.filter(l => (l.channel || 'WhatsApp Message') === channelFilter);
+      if (channelFilter === 'instant_quote') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'instant_quote');
+      } else if (channelFilter === 'price_estimator') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'price_estimator');
+      } else if (channelFilter === 'quote_home') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'quote_home');
+      } else if (channelFilter === 'promo_claim') {
+        list = list.filter(l => getLeadOriginInfo(l).category === 'promo_claim');
+      } else {
+        list = list.filter(l => (l.channel || 'Website') === channelFilter || l.source === channelFilter);
+      }
     }
 
     // Source filter
@@ -1638,11 +1752,14 @@ export default function Leads() {
                 onChange={(e) => setChannelFilter(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer h-9 truncate"
               >
-                <option value="all">All Services</option>
+                <option value="all">All Inquiry Services</option>
+                <option value="instant_quote">⚡ Instant Quote (Route Rate)</option>
+                <option value="price_estimator">📐 Price Estimator (Volumetric)</option>
+                <option value="quote_home">🏠 Quote Home (Relocation)</option>
+                <option value="promo_claim">🎁 Promo Offer (10% Off)</option>
+                <option value="Website">🌐 General Website Inquiry</option>
                 <option value="WhatsApp Message">💬 WhatsApp Message</option>
-                <option value="WhatsApp Call">📞 WhatsApp Call</option>
                 <option value="Phone Call">📱 Direct Phone Call</option>
-                <option value="Website">🌐 Website Inquiry</option>
                 <option value="Referral">🤝 Referral</option>
                 <option value="Walk-in">🏢 Walk-in</option>
               </select>
@@ -1831,6 +1948,7 @@ export default function Leads() {
                       const shortId = `LEAD-${(lead._id || '').slice(-4).toUpperCase()}`;
                       const assignedName = lead.acceptedByName || lead.assignedTo?.name || lead.assignedTo?.username || (lead.status === 'New' ? 'Unassigned' : 'Staff');
                       const dateBadge = getLeadDateBadge(lead);
+                      const origin = getLeadOriginInfo(lead);
 
                       return (
                         <tr 
@@ -1891,25 +2009,12 @@ export default function Leads() {
                             </a>
                           </td>
 
-                          {/* 4. SOURCE & RECEIVED TIMESTAMP */}
+                          {/* 4. SOURCE / INQUIRY PAGE & RECEIVED TIMESTAMP */}
                           <td className="py-3 px-3.5 whitespace-nowrap">
                             <div className="flex flex-col items-start">
-                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                                (lead.source === 'Admin Leads' || lead.source === 'Admin Desk')
-                                  ? 'bg-purple-50 text-purple-800 border-purple-200'
-                                  : lead.source === 'Referral'
-                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                  : 'bg-blue-50 text-blue-700 border-blue-200'
-                              }`}>
-                                {(lead.source === 'Admin Leads' || lead.source === 'Admin Desk') ? '🏢 Admin Desk' :
-                                 lead.source === 'Referral' ? '🤝 Referral' :
-                                 '🌐 Website'}
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${origin.color}`}>
+                                {origin.badge}
                               </span>
-                              {lead.channel && lead.channel !== 'Website' && lead.channel !== 'Direct' && (
-                                <span className="text-[10px] text-slate-400 font-medium mt-0.5">
-                                  via {lead.channel}
-                                </span>
-                              )}
                               {lead.createdAt && (
                                 <span className="text-[10px] text-slate-500 font-semibold mt-1 flex items-center gap-1 font-mono">
                                   <Clock className="w-3 h-3 text-slate-400 shrink-0" />
@@ -1919,18 +2024,18 @@ export default function Leads() {
                             </div>
                           </td>
 
-                          {/* 5. PRODUCT / ROUTE */}
-                          <td className="py-3 px-3.5 text-xs text-slate-700 font-medium whitespace-nowrap">
-                            {(lead.pickupCity || lead.deliveryCity) ? (
-                              <div className="flex items-center gap-1">
-                                <span className="font-bold text-slate-800">{lead.pickupCity || 'Any'}</span>
-                                <span className="text-slate-400">&rarr;</span>
-                                <span className="font-bold text-slate-800">{lead.deliveryCity || 'Any'}</span>
-                                {lead.estimatedWeight && <span className="text-slate-400 text-[10px]">({lead.estimatedWeight} kg)</span>}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">Domestic Courier</span>
-                            )}
+                          {/* 5. PRODUCT / REQUIREMENT */}
+                          <td className="py-3 px-3.5 text-xs text-slate-700 font-medium">
+                            <div className="flex flex-col min-w-[130px] max-w-[210px]">
+                              <span className="font-bold text-slate-800 truncate" title={origin.product}>
+                                {origin.product}
+                              </span>
+                              {origin.detailsText && origin.detailsText !== origin.product && (
+                                <span className="text-[10px] text-slate-500 font-medium truncate mt-0.5" title={origin.detailsText}>
+                                  {origin.detailsText}
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           {/* 6. STATUS */}
@@ -2102,6 +2207,7 @@ export default function Leads() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                 {filteredPendingLeads.map(lead => {
                   const dateBadge = getLeadDateBadge(lead);
+                  const origin = getLeadOriginInfo(lead);
                   return (
                     <div 
                       key={lead._id} 
@@ -2137,7 +2243,7 @@ export default function Leads() {
                           </span>
                         </div>
 
-                        {/* Phone Number & Channel */}
+                        {/* Phone Number & Origin Badge */}
                         <div className="flex items-center justify-between gap-2 pt-0.5">
                           <a 
                             href={`tel:${lead.phone}`}
@@ -2146,8 +2252,8 @@ export default function Leads() {
                             <Phone className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                             <span>{lead.phone}</span>
                           </a>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 shrink-0">
-                            {lead.source === 'Admin Leads' ? 'Admin Desk' : (lead.source || 'Website')}
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${origin.color}`}>
+                            {origin.badge}
                           </span>
                         </div>
 
@@ -2158,16 +2264,14 @@ export default function Leads() {
                           </div>
                         )}
 
-                        {/* Route if available */}
-                        {(lead.pickupCity || lead.deliveryCity) && (
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/70 truncate">
-                            <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span className="truncate">{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
-                            {lead.estimatedWeight && (
-                              <span className="text-slate-400 font-normal ml-auto text-[11px] shrink-0">({lead.estimatedWeight} kg)</span>
-                            )}
-                          </div>
-                        )}
+                        {/* Route / Service Requirement */}
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/70 truncate">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate">{origin.product}</span>
+                          {origin.detailsText && origin.detailsText !== origin.product && (
+                            <span className="text-slate-400 font-normal ml-auto text-[11px] shrink-0">({origin.detailsText})</span>
+                          )}
+                        </div>
 
                         {/* Notes / Requirement message */}
                         {(lead.notes || lead.details?.message || lead.details?.requirement) ? (
@@ -2371,6 +2475,7 @@ export default function Leads() {
                     )
                   );
                   const dateBadge = getLeadDateBadge(lead);
+                  const origin = getLeadOriginInfo(lead);
 
                   return (
                     <div 
@@ -2442,8 +2547,8 @@ export default function Leads() {
                             <span>{lead.phone}</span>
                           </a>
 
-                          <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold uppercase shrink-0">
-                            {lead.source === 'Admin Leads' ? 'Admin Desk' : (lead.source || 'Website')}
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${origin.color}`}>
+                            {origin.badge}
                           </span>
                         </div>
 
@@ -2454,16 +2559,14 @@ export default function Leads() {
                           </div>
                         )}
 
-                        {/* Route Tag */}
-                        {(lead.pickupCity || lead.deliveryCity) && (
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/70 truncate">
-                            <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span className="truncate">{lead.pickupCity || 'Any'} &rarr; {lead.deliveryCity || 'Any'}</span>
-                            {lead.estimatedWeight && (
-                              <span className="text-slate-400 font-normal ml-auto text-[11px] shrink-0">({lead.estimatedWeight} kg)</span>
-                            )}
-                          </div>
-                        )}
+                        {/* Route / Service Requirement */}
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/70 truncate">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate">{origin.product}</span>
+                          {origin.detailsText && origin.detailsText !== origin.product && (
+                            <span className="text-slate-400 font-normal ml-auto text-[11px] shrink-0">({origin.detailsText})</span>
+                          )}
+                        </div>
 
                         {/* HANDLER BAR & ACTION BUTTONS */}
                         <div className="bg-slate-50/90 rounded-xl p-2.5 border border-slate-200/80 space-y-2">
