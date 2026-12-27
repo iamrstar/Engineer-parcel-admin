@@ -44,6 +44,7 @@ export default function ManualBooking() {
     receiverLandmark: "",
     bookingId: "",
     deliveryStatus: "confirmed",
+    bookingDate: new Date().toISOString().split("T")[0],
     pickupDate: new Date().toISOString().split("T")[0],
     pickupSlot: "Anytime",
     insuranceRequired: true,
@@ -119,9 +120,17 @@ export default function ManualBooking() {
   // Pre-fill customer details and sales attribution if navigated from a converted Lead
   useEffect(() => {
     if (fromLead) {
-      const handlerId = (fromLead.assignedTo && typeof fromLead.assignedTo === 'object')
-        ? fromLead.assignedTo._id
-        : (fromLead.assignedTo || (fromLead.acceptedBy && typeof fromLead.acceptedBy === 'object' ? fromLead.acceptedBy._id : fromLead.acceptedBy) || "");
+      const getId = (val) => (val && typeof val === "object" ? val._id : val) || "";
+      const leadGenId =
+        getId(fromLead.leadGeneratedBy) ||
+        (fromLead.createdByModel === "User" ? getId(fromLead.createdBy) : "") ||
+        getId(fromLead.acceptedBy) ||
+        getId(fromLead.assignedTo) ||
+        "";
+      const assignedId = getId(fromLead.assignedTo);
+      const staffUserId = !isAdmin ? (user?._id || user?.id || "") : "";
+      const converterId = staffUserId || assignedId || leadGenId || "";
+
       setFormData(prev => ({
         ...prev,
         leadId: fromLead._id,
@@ -134,9 +143,9 @@ export default function ManualBooking() {
         chargeableWeight: fromLead.estimatedWeight || prev.chargeableWeight,
         goodsDescription: fromLead.details?.requirement || fromLead.details?.message || prev.goodsDescription,
         notes: fromLead.notes ? `Lead Notes: ${fromLead.notes}` : prev.notes,
-        // Lead handler gets sales attribution for incentives!
-        salesAgent: handlerId || prev.salesAgent,
-        handlingAgent: user?._id || prev.handlingAgent,
+        // Lead Generator gets Lead Generation attribution (20% if split, 40% if also converter)
+        salesAgent: leadGenId || prev.salesAgent,
+        handlingAgent: converterId || prev.handlingAgent,
       }));
       toast.success(`Pre-filled from Lead: ${fromLead.name || fromLead.phone}`);
     }
@@ -402,6 +411,7 @@ export default function ManualBooking() {
       receiverLandmark: "",
       bookingId: "",
       deliveryStatus: "confirmed",
+      bookingDate: new Date().toISOString().split("T")[0],
       pickupDate: new Date().toISOString().split("T")[0],
       pickupSlot: "Anytime",
       insuranceRequired: true,
@@ -495,6 +505,7 @@ export default function ManualBooking() {
       serviceType: formData.serviceType.toLowerCase(),
       pickupPincode: formData.pickupPincode,
       deliveryPincode: formData.deliveryPincode,
+      bookingDate: formData.bookingDate,
       pickupDate: formData.pickupDate,
       pickupSlot: formData.pickupSlot,
       deliveryDate: new Date(Date.now() + 4 * 86400000).toISOString().split("T")[0],
@@ -757,15 +768,38 @@ export default function ManualBooking() {
             
             {!formData.isVendorBooking && (
               <div className="bg-white dark:bg-[#111111] p-6 rounded-2xl border border-gray-100 dark:border-white/5 shadow-sm space-y-6">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                     <User className="w-5 h-5 text-orange-500" />
                     Internal Role Assignment
                   </h3>
+                  {(() => {
+                    const sName = staff.find(s => s._id === formData.salesAgent)?.name;
+                    const hName = staff.find(s => s._id === formData.handlingAgent)?.name;
+                    if (formData.salesAgent && formData.handlingAgent && formData.salesAgent !== formData.handlingAgent) {
+                      return (
+                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700">
+                          40% Split (20% / 20%): {sName || "Lead Gen"} (20%) + {hName || "Conversion"} (20%)
+                        </span>
+                      );
+                    }
+                    if (formData.salesAgent || formData.handlingAgent) {
+                      return (
+                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700">
+                          Single Employee (Full 40%): {sName || hName || "Assigned Staff"}
+                        </span>
+                      );
+                    }
+                    return (
+                      <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700">
+                        Assign Lead Generation &amp; Conversion for 40% EP share
+                      </span>
+                    );
+                  })()}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Lead by</label>
+                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Lead Generation (Lead by)</label>
                     <select
                       name="salesAgent"
                       value={formData.salesAgent}
@@ -779,7 +813,7 @@ export default function ManualBooking() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Handled by</label>
+                    <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Lead Conversion (Handled by)</label>
                     <select
                       name="handlingAgent"
                       value={formData.handlingAgent}
@@ -1326,7 +1360,20 @@ export default function ManualBooking() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">
+                  Booking Date
+                </label>
+                <input
+                  type="date"
+                  name="bookingDate"
+                  value={formData.bookingDate}
+                  onChange={handleChange}
+                  className="w-full border border-gray-300 dark:border-white/10 p-3 rounded-xl focus:ring-2 focus:ring-orange-500 outline-none bg-white dark:bg-[#111111] dark:text-white"
+                  required
+                />
+              </div>
               <div>
                 <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">
                   {formData.isVendorBooking ? "Vendor Pickup Date" : "Pickup Date"}
@@ -1914,6 +1961,7 @@ export default function ManualBooking() {
                     receiverLandmark: "",
                     bookingId: "",
                     deliveryStatus: "confirmed",
+                    bookingDate: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
                     pickupDate: new Date().toISOString().split("T")[0],
                     pickupSlot: "Anytime",
                     insuranceRequired: true,

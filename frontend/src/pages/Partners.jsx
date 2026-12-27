@@ -675,7 +675,7 @@ const Vendors = () => {
     const exportData = vendorOrders.map((order, idx) => ({
       "S.No": idx + 1,
       "Order / Tracking ID": order.trackingId || order.bookingId,
-      "Booking Date": new Date(order.createdAt).toLocaleDateString("en-IN"),
+      "Booking Date": new Date(order.bookingDate || order.createdAt).toLocaleDateString("en-IN"),
       "Sender Name": order.senderDetails?.name || "",
       "Sender City": order.senderDetails?.city || "",
       "Receiver Name": order.receiverDetails?.name || "",
@@ -725,16 +725,19 @@ const Vendors = () => {
       placeOfSupply: "Jharkhand (State Code: 20)"
     });
 
-    const items = vendorOrders.map(order => ({
-      _id: order._id,
-      date: order.createdAt ? new Date(order.createdAt).toISOString().substring(0, 10) : today.toISOString().substring(0, 10),
-      docketNo: order.trackingId || order.bookingId,
-      origin: order.senderDetails?.city || "Origin",
-      destination: order.receiverDetails?.city || "Destination",
-      serviceType: order.serviceType || "Standard",
-      weight: order.pricing?.totalWeight || order.weight || 1,
-      amount: Number(order.pricing?.totalAmount || 0)
-    }));
+    const items = vendorOrders.map(order => {
+      const effectiveOrderDate = order.bookingDate || order.createdAt;
+      return {
+        _id: order._id,
+        date: effectiveOrderDate ? new Date(effectiveOrderDate).toISOString().substring(0, 10) : today.toISOString().substring(0, 10),
+        docketNo: order.trackingId || order.bookingId,
+        origin: order.senderDetails?.city || "Origin",
+        destination: order.receiverDetails?.city || "Destination",
+        serviceType: order.serviceType || "Standard",
+        weight: order.pricing?.totalWeight || order.weight || 1,
+        amount: Number(order.pricing?.totalAmount || 0)
+      };
+    });
     setInvoiceItems(items);
     setSelectedInvoiceOrderIds(vendorOrders.map(o => o._id));
     setLookupBookingId("");
@@ -786,7 +789,8 @@ const Vendors = () => {
       placeOfSupply: placeOfSupply
     });
 
-    const orderDate = order.createdAt ? new Date(order.createdAt).toISOString().substring(0, 10) : new Date().toISOString().substring(0, 10);
+    const effectiveOrderDate = order.bookingDate || order.createdAt;
+    const orderDate = effectiveOrderDate ? new Date(effectiveOrderDate).toISOString().substring(0, 10) : new Date().toISOString().substring(0, 10);
     const trackingNo = order.trackingId || order.bookingId || "ORD";
     const itemAmount = Number(order.pricing?.totalAmount || order.totalAmount || 0);
     const itemWeight = Number(order.pricing?.totalWeight || order.weight || 1);
@@ -913,7 +917,8 @@ const Vendors = () => {
         placeOfSupply: placeOfSupply
       });
 
-      const bookingDate = booking.createdAt ? new Date(booking.createdAt).toISOString().substring(0, 10) : new Date().toISOString().substring(0, 10);
+      const effectiveBDate = booking.bookingDate || booking.createdAt;
+      const bookingDate = effectiveBDate ? new Date(effectiveBDate).toISOString().substring(0, 10) : new Date().toISOString().substring(0, 10);
       const trackingNo = booking.trackingId || booking.bookingId || queryId;
       const itemAmount = Number(booking.pricing?.totalAmount || booking.totalAmount || booking.grandTotal || 0);
       const itemWeight = Number(booking.pricing?.totalWeight || booking.weight || 1);
@@ -2862,7 +2867,16 @@ Quote Valid Till: ${quoteConfig.validUntil}`;
                         {vendorOrders.map(order => (
                           <tr key={order._id} className="hover:bg-gray-50 dark:bg-[#111111]/30 transition-colors">
                             <td className="px-6 py-4 font-mono font-bold text-sm text-gray-900 dark:text-white">{order.trackingId || order.bookingId}</td>
-                            <td className="px-6 py-4 text-xs text-gray-500 dark:text-gray-400">{new Date(order.createdAt).toLocaleDateString()}</td>
+                            <td className="px-6 py-4 text-xs text-gray-500 dark:text-gray-400">
+                              <div className="font-semibold text-gray-700 dark:text-gray-300">
+                                {new Date(order.bookingDate || order.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
+                              </div>
+                              {order.partnerAssignedAt && (
+                                <div className="text-[10px] text-gray-400">
+                                  Partner Assigned: {new Date(order.partnerAssignedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}
+                                </div>
+                              )}
+                            </td>
                             <td className="px-6 py-4 text-[10px] font-bold uppercase text-gray-600 dark:text-gray-400">{order.senderDetails?.city} ➔ {order.receiverDetails?.city}</td>
                             <td className="px-6 py-4 text-right font-black text-gray-900 dark:text-white">₹{(order.pricing?.totalAmount || 0).toLocaleString('en-IN')}</td>
                             <td className="px-6 py-4 text-right font-bold text-green-600">₹{(order.vendorPaidAmount || 0).toLocaleString('en-IN')}</td>

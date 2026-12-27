@@ -27,7 +27,7 @@
  *    - Tracking & Delivery (25%): Tracking by
  */
 
-const EP_POINTS_CUTOVER_DATE = new Date("2026-11-10T00:00:00.000+05:30");
+const EP_POINTS_CUTOVER_DATE = new Date("2026-12-01T00:00:00.000+05:30");
 
 function isPreCutoverLegacyBooking(booking) {
   if (!booking || !booking.createdAt) return false;
@@ -155,14 +155,17 @@ function buildZeroEntriesForBooking(booking, totalAmount, cfg, lockState, lockRe
   const salesId = booking.salesAgent ? (booking.salesAgent._id || booking.salesAgent).toString() : null;
   const handlingId = booking.handlingAgent ? (booking.handlingAgent._id || booking.handlingAgent).toString() : null;
 
+  const leadPct = cfg.leadConversionPercent;
+  const splitPct = Math.round((leadPct / 2) * 10) / 10;
+
   const targets = [];
   if (salesId && handlingId && salesId !== handlingId) {
-    targets.push({ field: "salesAgent", role: "Lead by (50% Split)", agent: booking.salesAgent });
-    targets.push({ field: "handlingAgent", role: "Handled by (50% Split)", agent: booking.handlingAgent });
+    targets.push({ field: "salesAgent", role: `Lead Generation (${splitPct}%)`, agent: booking.salesAgent });
+    targets.push({ field: "handlingAgent", role: `Lead Conversion (${splitPct}%)`, agent: booking.handlingAgent });
   } else if (salesId) {
-    targets.push({ field: "salesAgent", role: "Lead Conversion", agent: booking.salesAgent });
+    targets.push({ field: "salesAgent", role: `Lead Gen & Conversion (${leadPct}%)`, agent: booking.salesAgent });
   } else if (handlingId) {
-    targets.push({ field: "handlingAgent", role: "Lead Conversion", agent: booking.handlingAgent });
+    targets.push({ field: "handlingAgent", role: `Lead Gen & Conversion (${leadPct}%)`, agent: booking.handlingAgent });
   }
   if (booking.packagingAgent) {
     targets.push({ field: "packagingAgent", role: "Packing & Dispatch", agent: booking.packagingAgent });
@@ -192,7 +195,7 @@ function buildZeroEntriesForBooking(booking, totalAmount, cfg, lockState, lockRe
 }
 
 /**
- * Earlier incentive method for orders created before 10 Nov 2026:
+ * Earlier incentive method for orders created before 1 Dec 2026 (settled/paid till 30 Nov 2026):
  * 5% total capped at Rs. 500 (2.5% Lead+Handled / 2.5% Dispatch+Tracking), Partner orders excluded.
  */
 function calculatePreCutoverLegacyIncentives(booking, totalAmount) {
@@ -244,7 +247,7 @@ function calculatePreCutoverLegacyIncentives(booking, totalAmount) {
       forfeited: false,
       forfeitReason: "",
       lockState: "unlocked",
-      lockReason: "Earlier Method (Pre-10 Nov)",
+      lockReason: "Paid till 30 Nov (Earlier Method)",
       marginAdjusted: false,
     };
   });
@@ -260,7 +263,7 @@ function calculatePreCutoverLegacyIncentives(booking, totalAmount) {
     netProfit: null,
     marginPercent: null,
     lockState: "unlocked",
-    lockReason: "Earlier Method (Pre-10 Nov)",
+    lockReason: "Paid till 30 Nov (Earlier Method)",
     entries,
   };
 }
@@ -279,7 +282,7 @@ function calculateBookingIncentives(booking, options = {}) {
 
   if (isPreCutoverLegacyBooking(booking)) {
     if (options.excludePreCutoverLegacy) {
-      const reason = "Pre-10 Nov (Earlier method)";
+      const reason = "Paid till 30 Nov (Settled)";
       return {
         eligible: false,
         isLegacyPreCutover: true,
@@ -447,34 +450,38 @@ function calculateBookingIncentives(booking, options = {}) {
   const handlingId = booking.handlingAgent ? (booking.handlingAgent._id || booking.handlingAgent).toString() : null;
 
   const roleTargets = [];
-  const leadWeight = cfg.leadConversionPercent / 100;
+  const leadPct = cfg.leadConversionPercent;
+  const splitPct = Math.round((leadPct / 2) * 10) / 10;
+  const leadWeight = leadPct / 100;
   const dispatchWeight = cfg.packingDispatchPercent / 100;
   const trackingWeight = cfg.trackingDeliveryPercent / 100;
 
   if (salesId && handlingId && salesId !== handlingId) {
     roleTargets.push({
       field: "salesAgent",
-      role: "Lead by (50% Split)",
+      role: `Lead Generation (${splitPct}%)`,
       agent: booking.salesAgent,
       weight: leadWeight / 2,
+      isLeadSplit: true,
     });
     roleTargets.push({
       field: "handlingAgent",
-      role: "Handled by (50% Split)",
+      role: `Lead Conversion (${splitPct}%)`,
       agent: booking.handlingAgent,
       weight: leadWeight / 2,
+      isLeadSplit: true,
     });
   } else if (salesId) {
     roleTargets.push({
       field: "salesAgent",
-      role: "Lead Conversion",
+      role: `Lead Gen & Conversion (${leadPct}%)`,
       agent: booking.salesAgent,
       weight: leadWeight,
     });
   } else if (handlingId) {
     roleTargets.push({
       field: "handlingAgent",
-      role: "Lead Conversion",
+      role: `Lead Gen & Conversion (${leadPct}%)`,
       agent: booking.handlingAgent,
       weight: leadWeight,
     });
@@ -504,10 +511,25 @@ function calculateBookingIncentives(booking, options = {}) {
   // so unassigned roles do not inflate other roles' points above their milestone share
   const allocated = roleTargets.map((r) => Math.round(orderPoints * r.weight));
 
-  // Ensure sum of active assigned roles never exceeds orderPoints
+  // Ensure sum of active assigned roles never exceeds orderPoints while keeping
+  // 20%/20% Lead Generation & Conversion splits strictly equal whenever possible
   let totalAllocated = allocated.reduce((a, b) => a + b, 0);
-  if (totalAllocated > orderPoints && allocated.length > 0) {
-    allocated[0] -= totalAllocated - orderPoints;
+  while (totalAllocated > orderPoints && allocated.some((v) => v > 0)) {
+    let bestIdx = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < allocated.length; i++) {
+      if (allocated[i] <= 0) continue;
+      const overshoot = allocated[i] - orderPoints * roleTargets[i].weight;
+      // Prefer trimming non-split roles before touching an equal 20%/20% lead split pair
+      const score = overshoot + (roleTargets[i].isLeadSplit ? -10 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) break;
+    allocated[bestIdx] -= 1;
+    totalAllocated -= 1;
   }
 
   const entries = [];

@@ -167,6 +167,8 @@ const EPWallet = () => {
   // Staff Redeem Modal
   const [showRedeemModal, setShowRedeemModal] = useState(false);
   const [redeemPoints, setRedeemPoints] = useState(1000);
+  const [redeemMethod, setRedeemMethod] = useState("UPI");
+  const [payoutDetails, setPayoutDetails] = useState("");
   const [staffNote, setStaffNote] = useState("");
   const [submittingRedeem, setSubmittingRedeem] = useState(false);
 
@@ -387,12 +389,19 @@ const EPWallet = () => {
     try {
       const res = await axios.post(
         `${import.meta.env.VITE_API_URL}/api/incentives/wallet/redeem`,
-        { points: pts, staffNote },
+        {
+          points: pts,
+          paymentMethod: redeemMethod,
+          payoutDetails: redeemMethod === "Salary Add-on" ? "Include in next salary payout" : payoutDetails,
+          staffNote,
+        },
         { headers: authHeaders() }
       );
       if (res.data?.success) {
         toast.success(res.data.message || "Redemption request submitted!");
         setShowRedeemModal(false);
+        setRedeemMethod("UPI");
+        setPayoutDetails("");
         setStaffNote("");
         await fetchMyWallet();
       }
@@ -616,6 +625,9 @@ const EPWallet = () => {
             <span className="font-semibold text-emerald-600 dark:text-emerald-400">
               {Number(walletConfig.walletRedeemThreshold || 1000).toLocaleString()} EP Pts
             </span>
+            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+              ✓ All incentives paid till 30 Nov 2026 · Showing from 1 Dec 2026
+            </span>
           </p>
         </div>
 
@@ -772,7 +784,7 @@ const EPWallet = () => {
               <span className="text-[11px] font-semibold text-gray-500">From</span>
               <input
                 type="date"
-                min="2026-11-10"
+                min="2026-12-01"
                 value={startDate}
                 onChange={(e) => {
                   const nextS = e.target.value;
@@ -785,7 +797,7 @@ const EPWallet = () => {
               <span className="text-[11px] font-semibold text-gray-500">To</span>
               <input
                 type="date"
-                min="2026-11-10"
+                min="2026-12-01"
                 value={endDate}
                 onChange={(e) => {
                   const nextE = e.target.value;
@@ -795,7 +807,7 @@ const EPWallet = () => {
               />
             </div>
             <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
-              Eligible from 10 Nov 2026
+              All paid till 30 Nov · Showing from 1 Dec 2026
             </span>
             {(startDate || endDate) && (
               <button
@@ -871,8 +883,28 @@ const EPWallet = () => {
                           </span>
                           <div className="text-xs text-gray-500">₹{r.rupeeValue || r.pointsRequested}</div>
                         </td>
-                        <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-300 max-w-xs">
-                          {r.staffNote || <span className="text-gray-400">—</span>}
+                        <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-300 max-w-xs space-y-1">
+                          {r.paymentMethod && (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                r.paymentMethod === "Salary Add-on" || r.paymentMethod === "Payroll"
+                                  ? "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300"
+                                  : r.paymentMethod === "Bank Transfer"
+                                  ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                                  : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                              }`}
+                            >
+                              {r.paymentMethod}
+                            </span>
+                          )}
+                          {r.payoutDetails && (
+                            <div className="font-medium text-gray-800 dark:text-gray-200">{r.payoutDetails}</div>
+                          )}
+                          {r.staffNote ? (
+                            <div className="text-gray-500 dark:text-gray-400">{r.staffNote}</div>
+                          ) : (
+                            !r.paymentMethod && !r.payoutDetails && <span className="text-gray-400">—</span>
+                          )}
                         </td>
                         <td className="py-3 px-4">{renderRedemptionBadge(r.status)}</td>
                         <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-300">
@@ -1618,8 +1650,8 @@ const EPWallet = () => {
                   How EP Points Work &amp; When You Earn Them
                 </h2>
                 <p className="text-sm text-slate-300 mt-1 max-w-2xl">
-                  1 EP Point equals <span className="font-bold text-white">₹1.00</span>. Eligible on orders booked from{" "}
-                  <span className="font-bold text-emerald-400">10 Nov 2026 onwards</span> (earlier orders were settled under the previous incentive method). Points unlock after Delivery, Payment &amp; Admin Verification and redeem at{" "}
+                  1 EP Point equals <span className="font-bold text-white">₹1.00</span>. All incentives up to <span className="font-bold text-amber-300">30 Nov 2026 have been paid</span>; EP Wallet shows orders from{" "}
+                  <span className="font-bold text-emerald-400">1 Dec 2026 onwards</span>. Points unlock after Delivery, Payment &amp; Admin Verification and redeem at{" "}
                   <span className="font-bold text-emerald-400">
                     {Number(walletConfig.walletRedeemThreshold || 1000).toLocaleString()} Unlocked EP Pts
                   </span>.
@@ -2382,7 +2414,7 @@ const EPWallet = () => {
                     <tr className="bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 text-xs uppercase text-gray-500 font-semibold">
                       <th className="py-3 px-4">Requested Date</th>
                       <th className="py-3 px-4">Points (₹)</th>
-                      <th className="py-3 px-4">Your Note</th>
+                      <th className="py-3 px-4">Method &amp; Note</th>
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4">Payout Reference</th>
                     </tr>
@@ -2401,7 +2433,24 @@ const EPWallet = () => {
                           <td className="py-3 px-4 font-bold text-gray-900 dark:text-white">
                             {r.pointsRequested} Pts (₹{r.rupeeValue || r.pointsRequested})
                           </td>
-                          <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-300">{r.staffNote || "—"}</td>
+                          <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-300 space-y-1">
+                            {r.paymentMethod && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                  r.paymentMethod === "Salary Add-on" || r.paymentMethod === "Payroll"
+                                    ? "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300"
+                                    : r.paymentMethod === "Bank Transfer"
+                                    ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                                    : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                                }`}
+                              >
+                                {r.paymentMethod}
+                              </span>
+                            )}
+                            {r.payoutDetails && <div className="font-medium">{r.payoutDetails}</div>}
+                            {r.staffNote && <div className="text-gray-500">{r.staffNote}</div>}
+                            {!r.paymentMethod && !r.payoutDetails && !r.staffNote && "—"}
+                          </td>
                           <td className="py-3 px-4">{renderRedemptionBadge(r.status)}</td>
                           <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-300">
                             {r.paymentMethod ? `${r.paymentMethod}${r.paymentReference ? ` · ${r.paymentReference}` : ""}` : "Pending"}
@@ -2448,12 +2497,84 @@ const EPWallet = () => {
               </div>
 
               <div>
+                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
+                  Redemption Method
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { value: "UPI", label: "UPI", sub: "Instant transfer" },
+                    { value: "Bank Transfer", label: "Bank Transfer", sub: "NEFT / IMPS" },
+                    { value: "Salary Add-on", label: "Salary Add-on", sub: "In monthly pay" },
+                  ].map((opt) => {
+                    const active = redeemMethod === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setRedeemMethod(opt.value);
+                          setPayoutDetails("");
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          active
+                            ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-900/30 ring-2 ring-emerald-500/20"
+                            : "border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                        }`}
+                      >
+                        <div className={`text-xs font-bold ${active ? "text-emerald-700 dark:text-emerald-300" : "text-gray-800 dark:text-gray-200"}`}>
+                          {opt.label}
+                        </div>
+                        <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">{opt.sub}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {redeemMethod === "UPI" && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    Your UPI ID / GPay / PhonePe Number
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. 9876543210@ybl or name@okicici"
+                    value={payoutDetails}
+                    onChange={(e) => setPayoutDetails(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm dark:bg-gray-700 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {redeemMethod === "Bank Transfer" && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    Bank Account / IFSC Details (Optional if already on HR profile)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Use saved HR bank A/C or A/C No + IFSC"
+                    value={payoutDetails}
+                    onChange={(e) => setPayoutDetails(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm dark:bg-gray-700 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {redeemMethod === "Salary Add-on" && (
+                <div className="rounded-xl bg-violet-50 dark:bg-violet-900/20 border border-violet-200 dark:border-violet-800 px-3 py-2.5 text-xs text-violet-800 dark:text-violet-300">
+                  <strong>Salary Add-on:</strong> When Admin makes your monthly salary slip, this redemption will be automatically fetched into your salary payout and marked Paid.
+                </div>
+              )}
+
+              <div>
                 <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                  UPI ID / Payout Preference Note (Optional)
+                  Additional Note (Optional)
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Pay via UPI 98xxxxxx@ybl or include in Salary"
+                  placeholder="Any message for Admin..."
                   value={staffNote}
                   onChange={(e) => setStaffNote(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm dark:bg-gray-700 dark:text-white"
@@ -2521,6 +2642,7 @@ const EPWallet = () => {
                     >
                       <option value="UPI">UPI</option>
                       <option value="Bank Transfer">Bank Transfer</option>
+                      <option value="Salary Add-on">Salary Add-on (Auto-fetch in Payroll)</option>
                       <option value="Payroll">Payroll / Monthly Salary</option>
                       <option value="Cash">Cash</option>
                     </select>

@@ -281,6 +281,27 @@ const Layout = ({ children }) => {
             <span className="font-bold">{data.userName || "Staff"}</span> requested to redeem{" "}
             <span className="font-bold text-emerald-600">{data.pointsRequested || 1000} EP Pts (₹{data.rupeeValue || data.pointsRequested || 1000})</span>
           </p>
+          {data.paymentMethod && (
+            <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                data.paymentMethod === "Salary Add-on"
+                  ? "bg-violet-100 text-violet-700"
+                  : data.paymentMethod === "Bank Transfer"
+                  ? "bg-blue-100 text-blue-700"
+                  : "bg-emerald-100 text-emerald-700"
+              }`}>
+                Method: {data.paymentMethod}
+              </span>
+              {data.payoutDetails && (
+                <span className="text-[11px] font-medium text-gray-600">{data.payoutDetails}</span>
+              )}
+            </div>
+          )}
+          {data.paymentMethod === "Salary Add-on" && (
+            <p className="mt-1 text-[11px] font-medium text-violet-600">
+              Will auto-fetch in User Management → Release Salary.
+            </p>
+          )}
           {data.staffNote && (
             <p className="mt-1 text-xs text-gray-500 italic">"{data.staffNote}"</p>
           )}

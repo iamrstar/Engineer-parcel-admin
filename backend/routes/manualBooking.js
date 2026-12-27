@@ -5,6 +5,9 @@ const Razorpay = require("razorpay");
 const { generateReceiptPDF } = require("../utils/pdfService");
 const sendEmail = require("../utils/sendEmail");
 const authMiddleware = require("../middleware/auth");
+const User = require("../models/User");
+const { getActorInfo, buildInitialRoleEntries } = require("../utils/roleAuditLogger");
+const { parseBookingDateInput } = require("../utils/bookingDateHelpers");
 
 // Initialize Razorpay
 let razorpay;
@@ -56,6 +59,7 @@ router.post("/", authMiddleware, uploadPaymentProof.single("paymentProof"), asyn
       pickupPincode,
       deliveryPincode,
       pickupDate,
+      bookingDate,
       pickupSlot,
       deliveryDate,
       status,
@@ -144,6 +148,57 @@ router.post("/", authMiddleware, uploadPaymentProof.single("paymentProof"), asyn
       ? bookingId.trim().toUpperCase()
       : undefined;
 
+    const normalizeAgentId = (val) => {
+      if (!val || val === "none" || val === "None") return null;
+      const id = typeof val === "object" ? val._id : val;
+      return id ? id : null;
+    };
+
+    let resolvedSalesAgent = isVendorBooking ? null : normalizeAgentId(salesAgent);
+    let resolvedHandlingAgent = isVendorBooking ? null : normalizeAgentId(handlingAgent);
+    const resolvedPackagingAgent = isVendorBooking ? null : normalizeAgentId(packagingAgent);
+    const resolvedTrackingAgent = isVendorBooking ? null : normalizeAgentId(trackingAgent);
+
+    let linkedLeadDoc = null;
+    if (leadId) {
+      try {
+        const Lead = require("../models/Lead");
+        linkedLeadDoc = await Lead.findById(leadId);
+        if (linkedLeadDoc && !isVendorBooking) {
+          if (!resolvedSalesAgent) {
+            resolvedSalesAgent =
+              linkedLeadDoc.leadGeneratedBy ||
+              (linkedLeadDoc.createdByModel === "User" ? linkedLeadDoc.createdBy : null) ||
+              (linkedLeadDoc.acceptedByModel === "User" ? linkedLeadDoc.acceptedBy : null) ||
+              (linkedLeadDoc.assignedToModel === "User" ? linkedLeadDoc.assignedTo : null);
+          }
+          if (!resolvedHandlingAgent) {
+            resolvedHandlingAgent =
+              (req.user ? req.user.id : null) ||
+              (linkedLeadDoc.assignedToModel === "User" ? linkedLeadDoc.assignedTo : null);
+          }
+        }
+      } catch (e) {}
+    }
+
+    const actor = getActorInfo(req);
+    const initialRoleHistory = isVendorBooking
+      ? []
+      : await buildInitialRoleEntries({
+          UserModel: User,
+          assignedRoles: {
+            salesAgent: resolvedSalesAgent,
+            handlingAgent: resolvedHandlingAgent,
+            packagingAgent: resolvedPackagingAgent,
+            trackingAgent: resolvedTrackingAgent,
+          },
+          actor,
+          sourceLabel: leadId ? "from Lead Conversion" : "at booking creation",
+        });
+
+    const parsedBookingDate = parseBookingDateInput(bookingDate);
+    const hasPartner = Boolean(isVendorBooking || finalPartnerId || finalPartnerName);
+
     // Manual Booking create karo
     const newBooking = new Booking({
       bookingId: cleanBookingId,
@@ -169,6 +224,7 @@ router.post("/", authMiddleware, uploadPaymentProof.single("paymentProof"), asyn
       pickupPincode,
       deliveryPincode,
       pickupDate,
+      bookingDate,
       pickupSlot,
       deliveryDate,
       status,
@@ -184,20 +240,23 @@ router.post("/", authMiddleware, uploadPaymentProof.single("paymentProof"), asyn
       amountReceived: Number(amountReceived) || 0,
       paymentProof: req.file ? `/uploads/payments/${req.file.filename}` : undefined,
       notes,
-      isVendorBooking: Boolean(isVendorBooking || finalPartnerId || finalPartnerName),
+      isVendorBooking: hasPartner,
       partnerId: finalPartnerId,
       partnerName: finalPartnerName,
       courierName: finalCourierName,
       vendorId: finalPartnerId || vendorId,
       vendorName: finalCourierName || finalPartnerName || vendorName,
       vendorTrackingId,
+      bookingDate: parsedBookingDate || new Date(),
+      partnerAssignedAt: hasPartner ? new Date() : null,
       bookingSource,
       officeId: req.user ? req.user.officeId : (req.admin ? req.admin.officeId : req.body.officeId),
       createdBy: req.user ? req.user.id : (req.admin ? req.admin.id : null),
-      salesAgent: isVendorBooking || salesAgent === "none" || !salesAgent ? null : salesAgent,
-      handlingAgent: isVendorBooking || handlingAgent === "none" || !handlingAgent ? null : handlingAgent,
-      packagingAgent: isVendorBooking || packagingAgent === "none" || !packagingAgent ? null : packagingAgent,
-      trackingAgent: isVendorBooking || trackingAgent === "none" || !trackingAgent ? null : trackingAgent,
+      salesAgent: resolvedSalesAgent,
+      handlingAgent: resolvedHandlingAgent,
+      packagingAgent: resolvedPackagingAgent,
+      trackingAgent: resolvedTrackingAgent,
+      roleChangesHistory: initialRoleHistory,
       leadId: leadId || null,
       leadName: senderDetails?.name || "",
       leadPhone: senderDetails?.phone || "",
@@ -209,14 +268,15 @@ router.post("/", authMiddleware, uploadPaymentProof.single("paymentProof"), asyn
     if (leadId) {
       try {
         const Lead = require("../models/Lead");
-        const leadDoc = await Lead.findById(leadId);
+        const leadDoc = linkedLeadDoc || await Lead.findById(leadId);
         if (leadDoc) {
           leadDoc.status = "Converted";
           leadDoc.convertedToBookingId = newBooking.bookingId;
           leadDoc.convertedBooking = newBooking._id;
           leadDoc.convertedAt = new Date();
-          leadDoc.convertedBy = req.user ? req.user.id : (req.admin ? req.admin.id : null);
-          leadDoc.convertedByName = req.user ? (req.user.name || req.user.username) : (req.admin ? req.admin.name : "Staff");
+          leadDoc.convertedBy = resolvedHandlingAgent || (req.user ? req.user.id : (req.admin ? req.admin.id : null));
+          leadDoc.convertedByModel = resolvedHandlingAgent || req.user ? "User" : "Admin";
+          leadDoc.convertedByName = req.user ? (req.user.name || req.user.username) : (req.admin ? (req.admin.name || req.admin.username) : "Staff");
           leadDoc.remarks.push({
             type: "status_change",
             text: `🎉 Lead converted to Order! Associated EP ID: ${newBooking.bookingId}`,

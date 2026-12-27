@@ -453,7 +453,18 @@ router.post("/wallet/redeem", multiAuth, async (req, res) => {
       });
     }
 
-    const staffDoc = await User.findById(targetUserId).select("name phone role").lean();
+    const allowedMethods = ["UPI", "Bank Transfer", "Salary Add-on", "Payroll"];
+    const rawMethod = String(req.body.paymentMethod || "UPI").trim();
+    if (!allowedMethods.includes(rawMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid redemption method. Choose UPI, Bank Transfer, or Salary Add-on.",
+      });
+    }
+
+    const staffDoc = await User.findById(targetUserId).select("name phone role bankDetails").lean();
+    const payoutDetails = String(req.body.payoutDetails || "").trim();
+    const staffNote = String(req.body.staffNote || "").trim();
 
     const redemption = await WalletRedemption.create({
       userId: targetUserId,
@@ -463,7 +474,9 @@ router.post("/wallet/redeem", multiAuth, async (req, res) => {
       pointsRequested: Math.floor(requestedPts),
       rupeeValue: Math.floor(requestedPts), // 1 EP Point = Rs. 1.00
       status: "pending",
-      staffNote: String(req.body.staffNote || "").trim(),
+      paymentMethod: rawMethod,
+      payoutDetails,
+      staffNote,
     });
 
     // Notify Admins immediately via Socket.IO
@@ -475,13 +488,16 @@ router.post("/wallet/redeem", multiAuth, async (req, res) => {
         userName: redemption.userName,
         pointsRequested: redemption.pointsRequested,
         rupeeValue: redemption.rupeeValue,
+        paymentMethod: redemption.paymentMethod,
+        payoutDetails: redemption.payoutDetails,
+        staffNote: redemption.staffNote,
         createdAt: redemption.createdAt,
       });
     }
 
     res.status(201).json({
       success: true,
-      message: `Redemption request for ${redemption.pointsRequested} EP Points (₹${redemption.rupeeValue}) sent to Admin!`,
+      message: `Redemption request for ${redemption.pointsRequested} EP Points (₹${redemption.rupeeValue}) via ${redemption.paymentMethod} sent to Admin!`,
       redemption,
     });
   } catch (error) {

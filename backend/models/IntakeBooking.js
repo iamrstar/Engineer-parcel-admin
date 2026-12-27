@@ -119,6 +119,21 @@ const IntakeBookingSchema = new mongoose.Schema({
     handlingAgent: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     packagingAgent: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     trackingAgent: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    roleChangesHistory: [
+        {
+            action: String,
+            field: { type: String, default: "" },
+            oldValue: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+            oldValueName: { type: String, default: "" },
+            newValue: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+            newValueName: { type: String, default: "" },
+            updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+            updatedByName: { type: String, default: "" },
+            updatedByRole: { type: String, default: "" },
+            timestamp: { type: Date, default: Date.now },
+            details: String,
+        },
+    ],
 
     // Office Context
     officeId: {

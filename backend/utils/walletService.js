@@ -65,8 +65,8 @@ async function computeUserWallet(userId, options = {}) {
     !Number.isNaN(rangeStart.getTime()) &&
     !Number.isNaN(rangeEnd.getTime());
 
-  // EP Points Wallet starts from 10 Nov 2026 onwards (earlier orders were given via the earlier method).
-  // Lifetime `availableToRedeem` uses Nov 10+ bookings even when a custom UI date filter is applied.
+  // EP Points Wallet starts from 1 Dec 2026 onwards (all incentives up to 30 Nov 2026 are paid/settled).
+  // Lifetime `availableToRedeem` uses Dec 1+ records even when a custom UI date filter is applied.
   const bookingQuery = {
     ...(includePreCutoverLegacy ? {} : { createdAt: { $gte: EP_POINTS_CUTOVER_DATE } }),
     $or: [
@@ -77,7 +77,16 @@ async function computeUserWallet(userId, options = {}) {
     ],
   };
 
-  const txQuery = { userId, status: "approved" };
+  const txQuery = {
+    userId,
+    status: "approved",
+    ...(includePreCutoverLegacy ? {} : { createdAt: { $gte: EP_POINTS_CUTOVER_DATE } }),
+  };
+
+  const redemptionQuery = {
+    userId,
+    ...(includePreCutoverLegacy ? {} : { createdAt: { $gte: EP_POINTS_CUTOVER_DATE } }),
+  };
 
   const [bookings, transactions, redemptions, fullCfg] = await Promise.all([
     Booking.find(bookingQuery)
@@ -85,7 +94,7 @@ async function computeUserWallet(userId, options = {}) {
       .sort({ createdAt: -1 })
       .lean(),
     WalletTransaction.find(txQuery).sort({ createdAt: -1 }).lean(),
-    WalletRedemption.find({ userId }).sort({ createdAt: -1 }).lean(),
+    WalletRedemption.find(redemptionQuery).sort({ createdAt: -1 }).lean(),
     getActiveIncentiveConfig({ sanitizeForStaff: false }),
   ]);
 

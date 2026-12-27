@@ -178,6 +178,7 @@ const IncentiveReport = () => {
                 <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input
                   type="date"
+                  min="2026-12-01"
                   value={filters.startDate}
                   onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
                   className="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 rounded-xl focus:ring-2 focus:ring-orange-500 text-gray-900 dark:text-white outline-none"
@@ -191,6 +192,7 @@ const IncentiveReport = () => {
                 <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input
                   type="date"
+                  min="2026-12-01"
                   value={filters.endDate}
                   onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
                   className="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-white/10 rounded-xl focus:ring-2 focus:ring-orange-500 text-gray-900 dark:text-white outline-none"
@@ -210,6 +212,7 @@ const IncentiveReport = () => {
             <div className="mt-2 flex flex-wrap gap-3 text-xs font-semibold text-orange-50">
               <span className="px-2.5 py-1 rounded-lg bg-white/15">Unlocked: {unlockedIncentives.toLocaleString('en-IN')} Pts</span>
               <span className="px-2.5 py-1 rounded-lg bg-white/15">Pending Lock: {pendingIncentives.toLocaleString('en-IN')} Pts</span>
+              <span className="px-2.5 py-1 rounded-lg bg-white/20">✓ Paid till 30 Nov · From 1 Dec 2026</span>
             </div>
           </div>
           <div className="w-12 h-12 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-sm">

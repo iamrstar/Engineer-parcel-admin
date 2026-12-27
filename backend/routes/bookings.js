@@ -11,7 +11,7 @@ const Partner = require("../models/Partner");
 const Attendance = require("../models/Attendance");
 const PerformanceMark = require("../models/PerformanceMark");
 const User = require("../models/User");
-const { calculateBookingsIncentivesBatch } = require("../utils/incentiveCalculator");
+const { calculateBookingsIncentivesBatch, EP_POINTS_CUTOVER_DATE } = require("../utils/incentiveCalculator");
 const { getActiveIncentiveConfig } = require("../utils/walletService");
 const WalletTransaction = require("../models/WalletTransaction");
 const {
@@ -20,6 +20,17 @@ const {
   applyEffectivePaymentFilter,
   EFFECTIVE_PAYMENT_PIPELINE_STAGES,
 } = require("../utils/paymentQueryHelpers");
+const {
+  ROLE_FIELDS,
+  normalizeObjectId,
+  getActorInfo,
+  buildRoleChangeEntries,
+} = require("../utils/roleAuditLogger");
+const {
+  EFFECTIVE_BOOKING_DATE_EXPR,
+  buildBookingDateRangeCondition,
+  parseBookingDateInput,
+} = require("../utils/bookingDateHelpers");
 
 // Initialize Razorpay
 let razorpay;
@@ -338,18 +349,22 @@ router.get("/stats/incentive-report", adminAuth, async (req, res) => {
   try {
     const { startDate, endDate, userId } = req.query;
 
-    let dateFilterQuery = {};
+    let effectiveStart = EP_POINTS_CUTOVER_DATE;
+    let effectiveEnd = null;
 
     if (startDate && endDate) {
+      const reqStart = new Date(startDate);
+      effectiveStart = reqStart > EP_POINTS_CUTOVER_DATE ? reqStart : EP_POINTS_CUTOVER_DATE;
       const endD = new Date(endDate);
       endD.setHours(23, 59, 59, 999);
-      dateFilterQuery = {
-        $gte: new Date(startDate),
-        $lte: endD
-      };
+      effectiveEnd = endD;
     }
 
-    const bookingQuery = dateFilterQuery.$gte ? { createdAt: dateFilterQuery } : {};
+    const createdAtFilter = effectiveEnd
+      ? { $gte: effectiveStart, $lte: effectiveEnd }
+      : { $gte: effectiveStart };
+
+    const bookingQuery = { createdAt: createdAtFilter };
 
     // Fetch bookings where at least one incentive role is assigned (partner orders show as 0 pts: "Partner order")
     bookingQuery.$or = [
@@ -368,7 +383,9 @@ router.get("/stats/incentive-report", adminAuth, async (req, res) => {
       .lean();
 
     const activeCfg = await getActiveIncentiveConfig({ sanitizeForStaff: false });
-    const batchResults = calculateBookingsIncentivesBatch(bookings, activeCfg);
+    const batchResults = calculateBookingsIncentivesBatch(bookings, activeCfg, {
+      excludePreCutoverLegacy: true,
+    });
     const incentiveEvents = [];
 
     bookings.forEach(booking => {
@@ -397,10 +414,7 @@ router.get("/stats/incentive-report", adminAuth, async (req, res) => {
       });
     });
 
-    const txQuery = { status: 'approved' };
-    if (dateFilterQuery.$gte) {
-      txQuery.createdAt = dateFilterQuery;
-    }
+    const txQuery = { status: 'approved', createdAt: createdAtFilter };
     if (userId && userId !== 'all') {
       txQuery.userId = userId;
     }
@@ -510,29 +524,11 @@ router.get("/stats/dashboard", authMiddleware, async (req, res) => {
       const end = endDate ? new Date(endDate) : null;
       if (end) end.setHours(23, 59, 59, 999);
 
-      query.$and = query.$and || [];
-      query.$and.push({
-        $or: [
-          {
-            isVendorBooking: true,
-            pickupDate: {
-              ...(start && { $gte: start }),
-              ...(end && { $lte: end })
-            }
-          },
-          {
-            $or: [
-              { isVendorBooking: false },
-              { isVendorBooking: { $exists: false } },
-              { isVendorBooking: null }
-            ],
-            createdAt: {
-              ...(start && { $gte: start }),
-              ...(end && { $lte: end })
-            }
-          }
-        ]
-      });
+      const dateCond = buildBookingDateRangeCondition(start, end);
+      if (dateCond) {
+        query.$and = query.$and || [];
+        query.$and.push(dateCond);
+      }
     }
 
     const totalBookings = await Booking.countDocuments(query);
@@ -619,36 +615,20 @@ router.get("/sales/report", adminAuth, async (req, res) => {
     // Separate match for cancelled bookings tracking (same date/service filters but status=cancelled)
     const cancelledMatch = { status: "cancelled" };
 
-    // Date filtering: vendor bookings use pickupDate, non-vendor use createdAt
-    const dateFilter = {};
+    // Date filtering: always use canonical Booking Date (bookingDate || createdAt)
     if (startDate || endDate) {
       const start = startDate ? new Date(startDate) : null;
       if (start) start.setHours(0, 0, 0, 0);
       const end = endDate ? new Date(endDate) : null;
       if (end) end.setHours(23, 59, 59, 999);
 
-      dateFilter.$or = [
-        {
-          isVendorBooking: true,
-          pickupDate: {
-            ...(start && { $gte: start }),
-            ...(end && { $lte: end })
-          }
-        },
-        {
-          $or: [
-            { isVendorBooking: false },
-            { isVendorBooking: { $exists: false } },
-            { isVendorBooking: null }
-          ],
-          createdAt: {
-            ...(start && { $gte: start }),
-            ...(end && { $lte: end })
-          }
-        }
-      ];
-      match.$or = dateFilter.$or;
-      cancelledMatch.$or = dateFilter.$or;
+      const dateCond = buildBookingDateRangeCondition(start, end);
+      if (dateCond) {
+        match.$and = match.$and || [];
+        match.$and.push(dateCond);
+        cancelledMatch.$and = cancelledMatch.$and || [];
+        cancelledMatch.$and.push(dateCond);
+      }
     }
 
     if (serviceType && serviceType !== "all") {
@@ -667,16 +647,10 @@ router.get("/sales/report", adminAuth, async (req, res) => {
       cancelledMatch.officeId = req.query.officeId;
     }
 
-    // Shared $addFields for effectiveDate
+    // Shared $addFields for effectiveDate (canonical bookingDate || createdAt)
     const effectiveDateStage = {
       $addFields: {
-        effectiveDate: {
-          $cond: {
-            if: { $and: [{ $eq: ["$isVendorBooking", true] }, { $ne: ["$pickupDate", null] }] },
-            then: "$pickupDate",
-            else: "$createdAt"
-          }
-        }
+        effectiveDate: EFFECTIVE_BOOKING_DATE_EXPR
       }
     };
 
@@ -926,37 +900,18 @@ router.get("/", authMiddleware, async (req, res) => {
       }
     }
 
-    // Date Filtering
+    // Date Filtering (canonical bookingDate || createdAt — never shifted when vendor is assigned)
     if (startDate || endDate) {
       const start = startDate ? new Date(startDate) : null;
       if (start) start.setHours(0, 0, 0, 0);
       const end = endDate ? new Date(endDate) : null;
       if (end) end.setHours(23, 59, 59, 999);
 
-      query.$and = query.$and || [];
-      query.$and.push({
-        $or: [
-          {
-            isVendorBooking: true,
-            pickupDate: {
-              $exists: true,
-              $ne: null,
-              ...(start && { $gte: start }),
-              ...(end && { $lte: end })
-            }
-          },
-          {
-            $or: [
-              { isVendorBooking: { $ne: true } },
-              { pickupDate: { $in: [null, undefined] } }
-            ],
-            createdAt: {
-              ...(start && { $gte: start }),
-              ...(end && { $lte: end })
-            }
-          }
-        ]
-      });
+      const dateCond = buildBookingDateRangeCondition(start, end);
+      if (dateCond) {
+        query.$and = query.$and || [];
+        query.$and.push(dateCond);
+      }
     }
 
     if (search && search.trim()) {
@@ -1496,30 +1451,11 @@ router.get("/export", adminAuth, async (req, res) => {
       const end = endDate ? new Date(endDate) : null;
       if (end) end.setHours(23, 59, 59, 999);
 
-      query.$and = query.$and || [];
-      query.$and.push({
-        $or: [
-          {
-            isVendorBooking: true,
-            pickupDate: {
-              $exists: true,
-              $ne: null,
-              ...(start && { $gte: start }),
-              ...(end && { $lte: end })
-            }
-          },
-          {
-            $or: [
-              { isVendorBooking: { $ne: true } },
-              { pickupDate: { $in: [null, undefined] } }
-            ],
-            createdAt: {
-              ...(start && { $gte: start }),
-              ...(end && { $lte: end })
-            }
-          }
-        ]
-      });
+      const dateCond = buildBookingDateRangeCondition(start, end);
+      if (dateCond) {
+        query.$and = query.$and || [];
+        query.$and.push(dateCond);
+      }
     }
 
     if (search && search.trim()) {
@@ -1541,7 +1477,7 @@ router.get("/export", adminAuth, async (req, res) => {
 
     const bookings = await Booking.find(query)
       .sort({ createdAt: -1 })
-      .select("bookingId trackingId vendorTrackingId serviceType status senderDetails receiverDetails pricing createdAt packageDetails weight km edl vendorName paymentStatus paymentMethod isVendorBooking partnerId partnerName vendorId vendorPaymentStatus vendorPaidAmount customerAmount codAmount")
+      .select("bookingId trackingId vendorTrackingId serviceType status senderDetails receiverDetails pricing createdAt bookingDate partnerAssignedAt packageDetails weight km edl vendorName paymentStatus paymentMethod isVendorBooking partnerId partnerName vendorId vendorPaymentStatus vendorPaidAmount customerAmount codAmount")
       .lean();
 
     res.json(bookings);
@@ -1712,6 +1648,7 @@ router.put(["/bulk/assign-vendor", "/bulk/assign-partner"], adminAuth, async (re
         vendorId: targetPartnerId,
         vendorName: targetPartnerName,
         isVendorBooking: true,
+        partnerAssignedAt: booking.partnerAssignedAt || new Date(),
         "packageDetails.chargeableWeight": chargeable,
         "packageDetails.chargeableWeightUnit": "kg"
       };
@@ -2014,7 +1951,8 @@ router.get("/:id", authMiddleware, async (req, res) => {
       .populate('createdBy', 'name username')
       .populate('agentId', 'name username role')
       .populate('seededBy', 'name username')
-      .populate('verifiedBy', 'name username');
+      .populate('verifiedBy', 'name username')
+      .populate('roleChangesHistory.updatedBy', 'name username role');
 
     if (!booking) {
       return res.status(404).json({ message: "Booking not found" });
@@ -2209,6 +2147,17 @@ router.put("/:id", authMiddleware, async (req, res) => {
 
     // Vendor tracking validation
     const isVendor = (updateData.isVendorBooking !== undefined) ? Boolean(updateData.isVendorBooking) : Boolean(currentBooking.isVendorBooking);
+    if (updateData.bookingDate !== undefined) {
+      const parsedBDate = parseBookingDateInput(updateData.bookingDate);
+      if (parsedBDate) {
+        updateData.bookingDate = parsedBDate;
+      } else {
+        delete updateData.bookingDate;
+      }
+    }
+    if (isVendor && !currentBooking.partnerAssignedAt && updateData.partnerAssignedAt === undefined) {
+      updateData.partnerAssignedAt = new Date();
+    }
 
     // ✅ Validate if vendorTrackingId (Docket ID) is already in use
     if (updateData.vendorTrackingId) {
@@ -2259,36 +2208,12 @@ router.put("/:id", authMiddleware, async (req, res) => {
         return res.status(403).json({ message: "You are not authorized to edit internal roles for this booking." });
       }
 
-      // Collect IDs to resolve names for friendly history
-      const relevantUserIds = [];
-      roleFields.forEach(field => {
-        if (updateData[field] !== undefined) {
-          if (currentBooking[field]) relevantUserIds.push(currentBooking[field]);
-          if (updateData[field]) relevantUserIds.push(updateData[field]);
-        }
-      });
-      const usersMap = {};
-      if (relevantUserIds.length > 0) {
-        const users = await User.find({ _id: { $in: relevantUserIds } }).select('name role');
-        users.forEach(u => { usersMap[u._id.toString()] = `${u.name} (${u.role})`; });
-      }
-
-      let roleChanges = [];
-      roleFields.forEach(field => {
-        if (updateData[field] !== undefined) {
-          const oldVal = currentBooking[field] ? currentBooking[field].toString() : null;
-          const newVal = updateData[field] ? updateData[field].toString() : null;
-          if (oldVal !== newVal) {
-            const oldLabel = oldVal ? (usersMap[oldVal] || oldVal) : 'None';
-            const newLabel = newVal ? (usersMap[newVal] || newVal) : 'None';
-            roleChanges.push({
-              action: `Updated ${field}`,
-              updatedBy: activeUser?._id,
-              details: `Changed from ${oldLabel} to ${newLabel}`,
-              timestamp: new Date()
-            });
-          }
-        }
+      const actor = getActorInfo(req);
+      const roleChanges = await buildRoleChangeEntries({
+        UserModel: User,
+        existingDoc: currentBooking,
+        incomingRoles: updateData,
+        actor,
       });
 
       if (roleChanges.length > 0) {
@@ -2305,7 +2230,19 @@ router.put("/:id", authMiddleware, async (req, res) => {
       query,
       updateQuery,
       { new: true }
-    );
+    )
+      .populate('assignedRider', 'name phone')
+      .populate('pickupRider', 'name phone')
+      .populate('deliveryRider', 'name phone')
+      .populate('salesAgent', 'name role')
+      .populate('handlingAgent', 'name role')
+      .populate('packagingAgent', 'name role')
+      .populate('trackingAgent', 'name role')
+      .populate('createdBy', 'name username')
+      .populate('agentId', 'name username role')
+      .populate('seededBy', 'name username')
+      .populate('verifiedBy', 'name username')
+      .populate('roleChangesHistory.updatedBy', 'name username role');
 
     if (!booking) {
       return res.status(404).json({ message: "Booking not found" });
@@ -2394,48 +2331,21 @@ router.put("/:id/internal-roles", authMiddleware, async (req, res) => {
     }
 
     const { salesAgent, handlingAgent, packagingAgent, trackingAgent } = req.body;
-    const roleFields = { salesAgent, handlingAgent, packagingAgent, trackingAgent };
-    let roleChanges = [];
-
-    const relevantIds = [];
-    for (const [field, val] of Object.entries(roleFields)) {
-      if (val !== undefined) {
-        if (booking[field]) relevantIds.push(booking[field]);
-        if (val && typeof val === 'object' && val._id) relevantIds.push(val._id);
-        else if (val && typeof val === 'string' && val !== "none" && val !== "None" && mongoose.Types.ObjectId.isValid(val)) relevantIds.push(val);
-      }
-    }
-    const usersMap = {};
-    if (relevantIds.length > 0) {
-      const users = await User.find({ _id: { $in: relevantIds } }).select('name role');
-      users.forEach(u => { usersMap[u._id.toString()] = `${u.name} (${u.role})`; });
-    }
-
+    const roleFieldsObj = { salesAgent, handlingAgent, packagingAgent, trackingAgent };
     const updateFields = {};
-    for (const [field, val] of Object.entries(roleFields)) {
-      if (val !== undefined) {
-        const oldVal = booking[field] ? booking[field].toString() : null;
-        let newVal = null;
-        if (val && typeof val === 'object' && val._id) {
-          newVal = val._id.toString();
-        } else if (val && typeof val === 'string' && val !== "none" && val !== "None" && val !== "" && mongoose.Types.ObjectId.isValid(val)) {
-          newVal = val;
-        }
-
-        updateFields[field] = newVal;
-
-        if (oldVal !== newVal) {
-          const oldLabel = oldVal ? (usersMap[oldVal] || oldVal) : 'None';
-          const newLabel = newVal ? (usersMap[newVal] || newVal) : 'None';
-          roleChanges.push({
-            action: `Updated ${field}`,
-            updatedBy: activeUser._id,
-            details: `Changed from ${oldLabel} to ${newLabel}`,
-            timestamp: new Date()
-          });
-        }
+    for (const field of ROLE_FIELDS) {
+      if (roleFieldsObj[field] !== undefined) {
+        updateFields[field] = normalizeObjectId(roleFieldsObj[field]);
       }
     }
+
+    const actor = getActorInfo(req);
+    const roleChanges = await buildRoleChangeEntries({
+      UserModel: User,
+      existingDoc: booking,
+      incomingRoles: roleFieldsObj,
+      actor,
+    });
 
     const updateQuery = { $set: updateFields };
     if (roleChanges.length > 0) {
@@ -2453,7 +2363,8 @@ router.put("/:id/internal-roles", authMiddleware, async (req, res) => {
       .populate('createdBy', 'name username')
       .populate('agentId', 'name username role')
       .populate('seededBy', 'name username')
-      .populate('verifiedBy', 'name username');
+      .populate('verifiedBy', 'name username')
+      .populate('roleChangesHistory.updatedBy', 'name username role');
 
     res.json({
       success: true,

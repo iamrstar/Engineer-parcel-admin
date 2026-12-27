@@ -540,6 +540,14 @@ const UserManagement = ({ defaultTab }) => {
             if (res.data?.success) {
                 const {
                     totalIncentive,
+                    unredeemedPeriodIncentive = 0,
+                    salaryAddonAmount = 0,
+                    salaryAddonCount = 0,
+                    salaryAddonRedemptions = [],
+                    availableWalletBalance = 0,
+                    pendingWalletPoints = 0,
+                    requestedRedemptionPoints = 0,
+                    redeemedPaidPoints = 0,
                     orderCount,
                     startDate,
                     endDate,
@@ -555,6 +563,14 @@ const UserManagement = ({ defaultTab }) => {
                 setIncentiveEndDate(endDate)
                 setIncentiveInfo({
                     totalIncentive,
+                    unredeemedPeriodIncentive,
+                    salaryAddonAmount,
+                    salaryAddonCount,
+                    salaryAddonRedemptions,
+                    availableWalletBalance,
+                    pendingWalletPoints,
+                    requestedRedemptionPoints,
+                    redeemedPaidPoints,
                     orderCount,
                     startDate,
                     endDate,
@@ -568,23 +584,46 @@ const UserManagement = ({ defaultTab }) => {
                 })
 
                 if (autoApply) {
+                    const effectiveOrderIncentive = salaryAddonAmount > 0 ? 0 : unredeemedPeriodIncentive
+
                     setAllowancesList(prev => {
                         let next = [...prev]
 
-                        // 1. Order EP Points Incentive line
-                        const existingOrderIdx = next.findIndex(a => a.id === "incentive_orders" || (a.name.toLowerCase().includes("incentive") && !a.name.toLowerCase().includes("fuel")))
+                        // 1. EP Wallet Salary Add-on Redemptions (Auto-fetched from staff Salary Add-on requests)
+                        const existingAddonIdx = next.findIndex(a => a.id === "wallet_salary_addon")
+                        if (salaryAddonAmount > 0) {
+                            const addonItem = {
+                                id: "wallet_salary_addon",
+                                name: `EP Wallet Redemption (Salary Add-on${salaryAddonCount > 1 ? ` · ${salaryAddonCount} reqs` : ""})`,
+                                amount: salaryAddonAmount
+                            }
+                            if (existingAddonIdx !== -1) {
+                                next[existingAddonIdx] = addonItem
+                            } else {
+                                next.push(addonItem)
+                            }
+                        } else if (existingAddonIdx !== -1) {
+                            next.splice(existingAddonIdx, 1)
+                        }
+
+                        // 2. Order EP Points Incentive line (avoid double-counting when Salary Add-on or Wallet payout already covers points)
+                        const existingOrderIdx = next.findIndex(a => a.id === "incentive_orders" || (a.name.toLowerCase().includes("incentive") && !a.name.toLowerCase().includes("fuel") && a.id !== "wallet_salary_addon"))
                         const incentiveItem = {
                             id: "incentive_orders",
                             name: `Incentive (${monthLabel} Orders)`,
-                            amount: totalIncentive
+                            amount: effectiveOrderIncentive
                         }
                         if (existingOrderIdx !== -1) {
-                            next[existingOrderIdx] = incentiveItem
-                        } else if (totalIncentive > 0) {
+                            if (effectiveOrderIncentive > 0) {
+                                next[existingOrderIdx] = incentiveItem
+                            } else if (next[existingOrderIdx].id === "incentive_orders") {
+                                next.splice(existingOrderIdx, 1)
+                            }
+                        } else if (effectiveOrderIncentive > 0) {
                             next.push(incentiveItem)
                         }
 
-                        // 2. Rider Fuel KM Incentive line (Auto-calculated from approved Start/End KM logs)
+                        // 3. Rider Fuel KM Incentive line (Auto-calculated from approved Start/End KM logs)
                         const existingFuelIdx = next.findIndex(a => a.id === "fuel_incentive_km" || a.name.toLowerCase().includes("fuel"))
                         const fuelItem = {
                             id: "fuel_incentive_km",
@@ -599,9 +638,10 @@ const UserManagement = ({ defaultTab }) => {
 
                         return next
                     })
-                    if (totalIncentive > 0 || riderFuelIncentive > 0) {
+                    if (salaryAddonAmount > 0 || effectiveOrderIncentive > 0 || riderFuelIncentive > 0) {
                         const parts = []
-                        if (totalIncentive > 0) parts.push(`₹${totalIncentive.toLocaleString('en-IN')} incentive (${orderCount} orders)`)
+                        if (salaryAddonAmount > 0) parts.push(`₹${salaryAddonAmount.toLocaleString('en-IN')} Salary Add-on (${salaryAddonCount} wallet req)`)
+                        if (effectiveOrderIncentive > 0) parts.push(`₹${effectiveOrderIncentive.toLocaleString('en-IN')} incentive (${orderCount} orders)`)
                         if (riderFuelIncentive > 0) parts.push(`₹${riderFuelIncentive.toLocaleString('en-IN')} fuel (${riderFuelKm} km)`)
                         toast.success(`⚡ Auto-fetched ${parts.join(" + ")}!`)
                     }
@@ -693,6 +733,13 @@ const UserManagement = ({ defaultTab }) => {
             setReleasingSalary(true)
             const token = localStorage.getItem("adminToken") || localStorage.getItem("token")
 
+            const includedSalaryAddon = allowancesList.some(
+                (a) => a.id === "wallet_salary_addon" && Number(a.amount) > 0
+            )
+            const salaryAddonRedemptionIds = includedSalaryAddon
+                ? (incentiveInfo?.salaryAddonRedemptions || []).map((r) => r._id)
+                : []
+
             const payload = {
                 userId: selectedSalaryUser._id,
                 employeeId: employeeIdInput || selectedSalaryUser.username,
@@ -711,6 +758,7 @@ const UserManagement = ({ defaultTab }) => {
                 bankDetails: selectedSalaryUser.bankDetails,
                 updateUserDefault: updateDefaultChecked,
                 baseSalary: Number(baseSalary) || 0,
+                salaryAddonRedemptionIds,
             }
 
             const res = await axios.post(`${import.meta.env.VITE_API_URL}/api/salary/release`, payload, {
@@ -718,13 +766,21 @@ const UserManagement = ({ defaultTab }) => {
             })
 
             setLastReleasedSlip(res.data.slip)
-            toast.success(res.data.message || "Salary released successfully!")
+            toast.success(
+                res.data.settledRedemptionsCount > 0
+                    ? `${res.data.message || "Salary released!"} (${res.data.settledRedemptionsCount} Salary Add-on request marked Paid)`
+                    : (res.data.message || "Salary released successfully!")
+            )
 
             const historyRes = await axios.get(`${import.meta.env.VITE_API_URL}/api/salary/user/${selectedSalaryUser._id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             })
             if (historyRes.data?.recentSlips) {
                 setSalaryHistory(historyRes.data.recentSlips)
+            }
+
+            if (res.data.settledRedemptionsCount > 0) {
+                fetchUserIncentive(selectedSalaryUser, incentiveStartDate, incentiveEndDate, false, payMonth, payYear)
             }
 
             fetchAllSalaryHistory()
@@ -1727,7 +1783,7 @@ const UserManagement = ({ defaultTab }) => {
                                                                 <span>Incentive Report Auto-Fetch</span>
                                                                 {incentiveInfo && (
                                                                     <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold border border-emerald-300">
-                                                                        ₹{incentiveInfo.totalIncentive.toLocaleString("en-IN")}
+                                                                        ₹{(incentiveInfo.salaryAddonAmount > 0 ? incentiveInfo.salaryAddonAmount : (incentiveInfo.unredeemedPeriodIncentive ?? incentiveInfo.totalIncentive)).toLocaleString("en-IN")}
                                                                     </span>
                                                                 )}
                                                             </h4>
@@ -1805,9 +1861,28 @@ const UserManagement = ({ defaultTab }) => {
 
                                                 {incentiveInfo && (
                                                     <div className="space-y-1 text-[11px] font-bold text-emerald-800 bg-white/90 border border-emerald-300 rounded-xl px-2.5 py-2 shadow-2xs">
+                                                        {incentiveInfo.salaryAddonAmount > 0 && (
+                                                            <div className="flex items-center justify-between bg-violet-50 border border-violet-200 rounded-lg px-2 py-1 text-violet-900">
+                                                                <span>
+                                                                    💎 EP Wallet Salary Add-on ({incentiveInfo.salaryAddonCount} req): <strong>₹{incentiveInfo.salaryAddonAmount.toLocaleString("en-IN")}</strong>
+                                                                </span>
+                                                                <span className="text-[10px] text-violet-700 font-extrabold uppercase">✓ Auto-Marks Paid on Release</span>
+                                                            </div>
+                                                        )}
                                                         <div className="flex items-center justify-between">
-                                                            <span>📦 {incentiveInfo.orderCount} Orders · {incentiveInfo.totalIncentive.toLocaleString("en-IN")} Unlocked EP Pts (₹{incentiveInfo.totalIncentive.toLocaleString("en-IN")})</span>
-                                                            <span className="text-[10px] text-emerald-600 font-extrabold uppercase">✓ Added to Allowances</span>
+                                                            <span>
+                                                                📦 {incentiveInfo.orderCount} Orders · {incentiveInfo.totalIncentive.toLocaleString("en-IN")} Period Unlocked EP Pts
+                                                                {incentiveInfo.salaryAddonAmount > 0
+                                                                    ? " (Wallet-settled)"
+                                                                    : (incentiveInfo.unredeemedPeriodIncentive < incentiveInfo.totalIncentive
+                                                                        ? ` · ₹${incentiveInfo.unredeemedPeriodIncentive.toLocaleString("en-IN")} unredeemed`
+                                                                        : "")}
+                                                            </span>
+                                                            <span className="text-[10px] text-emerald-600 font-extrabold uppercase">
+                                                                {incentiveInfo.salaryAddonAmount > 0
+                                                                    ? "Via Add-on"
+                                                                    : (incentiveInfo.unredeemedPeriodIncentive > 0 ? "✓ Added to Allowances" : "Already Redeemed")}
+                                                            </span>
                                                         </div>
                                                         {(incentiveInfo.riderFuelIncentive > 0 || incentiveInfo.riderFuelKm > 0 || incentiveInfo.fuelRatePerKm > 0 || incentiveInfo.riderFuelPendingKm > 0) && (
                                                             <div className="flex items-center justify-between pt-1 border-t border-emerald-100 text-teal-800">

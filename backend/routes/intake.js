@@ -6,8 +6,10 @@ const Razorpay = require("razorpay");
 
 const IntakeBooking = require("../models/IntakeBooking");
 const Booking = require("../models/Booking");
+const User = require("../models/User");
 const adminAuth = require("../middleware/adminAuth");
 const sendEmail = require("../utils/sendEmail");
+const { getActorInfo, buildRoleChangeEntries, normalizeObjectId } = require("../utils/roleAuditLogger");
 
 // Initialize Razorpay (Requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env)
 let razorpay;
@@ -97,10 +99,22 @@ router.post("/verify", adminAuth, async (req, res) => {
         if (typeof notes !== 'undefined') booking.notes = notes;
         if (typeof isVendorBooking !== 'undefined') booking.isVendorBooking = isVendorBooking;
         if (vendorId) booking.vendorId = vendorId;
-        if (salesAgent !== undefined) booking.salesAgent = (salesAgent && salesAgent !== "none") ? salesAgent : null;
-        if (handlingAgent !== undefined) booking.handlingAgent = (handlingAgent && handlingAgent !== "none") ? handlingAgent : null;
-        if (packagingAgent !== undefined) booking.packagingAgent = (packagingAgent && packagingAgent !== "none") ? packagingAgent : null;
-        if (trackingAgent !== undefined) booking.trackingAgent = (trackingAgent && trackingAgent !== "none") ? trackingAgent : null;
+
+        const incomingRoles = { salesAgent, handlingAgent, packagingAgent, trackingAgent };
+        const roleChanges = await buildRoleChangeEntries({
+            UserModel: User,
+            existingDoc: booking,
+            incomingRoles,
+            actor: getActorInfo(req),
+        });
+        if (roleChanges.length > 0) {
+            booking.roleChangesHistory = [...(booking.roleChangesHistory || []), ...roleChanges];
+        }
+
+        if (salesAgent !== undefined) booking.salesAgent = normalizeObjectId(salesAgent);
+        if (handlingAgent !== undefined) booking.handlingAgent = normalizeObjectId(handlingAgent);
+        if (packagingAgent !== undefined) booking.packagingAgent = normalizeObjectId(packagingAgent);
+        if (trackingAgent !== undefined) booking.trackingAgent = normalizeObjectId(trackingAgent);
 
         booking.pricing = pricing;
         booking.status = "Verified - Payment Pending";
@@ -406,6 +420,7 @@ router.post("/seed", adminAuth, async (req, res) => {
                 handlingAgent: doc.handlingAgent || null,
                 packagingAgent: doc.packagingAgent || null,
                 trackingAgent: doc.trackingAgent || null,
+                roleChangesHistory: Array.isArray(doc.roleChangesHistory) ? doc.roleChangesHistory : [],
                 verifiedBy: doc.verifiedBy || null,
                 verifiedByName: doc.verifiedByName || null,
                 verifiedAt: doc.verifiedAt || null,
@@ -423,6 +438,8 @@ router.post("/seed", adminAuth, async (req, res) => {
                 paymentMethod: doc.paymentMethod,
                 isVendorBooking: doc.isVendorBooking || false,
                 vendorId: doc.vendorId || null,
+                bookingDate: doc.createdAt || doc.pickupDate || new Date(),
+                partnerAssignedAt: doc.isVendorBooking ? (doc.verifiedAt || new Date()) : null,
                 notes: doc.notes || "Imported from Agent Intake",
                 currentLocation: `${doc.senderDetails.address1 || doc.senderDetails.address || "Hub"}${doc.senderDetails.landmark ? ', ' + doc.senderDetails.landmark : ''}`,
                 trackingHistory: [],
@@ -431,8 +448,11 @@ router.post("/seed", adminAuth, async (req, res) => {
             try {
                 await Booking.updateOne(
                     { bookingId: payload.bookingId },
-                    { $set: payload },
-                    { upsert: true }
+                    {
+                        $set: { ...payload, updatedAt: new Date() },
+                        $setOnInsert: { createdAt: doc.createdAt || new Date() },
+                    },
+                    { upsert: true, timestamps: false }
                 );
 
                 // Increment Coupon Usage Count if code exists

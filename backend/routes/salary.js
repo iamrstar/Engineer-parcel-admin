@@ -3,6 +3,7 @@ const router = express.Router();
 const User = require("../models/User");
 const SalarySlip = require("../models/SalarySlip");
 const RiderFuelLog = require("../models/RiderFuelLog");
+const WalletRedemption = require("../models/WalletRedemption");
 const adminAuth = require("../middleware/adminAuth");
 const { generateSalarySlipPDF, numberToWords } = require("../utils/salaryPdfService");
 const { computeUserWallet } = require("../utils/walletService");
@@ -83,13 +84,13 @@ router.get("/user/:id/incentive", adminAuth, async (req, res) => {
             end = new Date(targetYear, targetMonthIndex + 1, 0, 23, 59, 59, 999);
         }
 
-        const [userDoc, periodWallet, lifetimeWallet, fuelLogs] = await Promise.all([
+        const [userDoc, periodWallet, lifetimeWallet, fuelLogs, salaryAddonRedemptions] = await Promise.all([
             User.findById(userId).select("name role vehicleType fuelRatePerKm").lean(),
             computeUserWallet(userId, {
                 startDate: start,
                 endDate: end,
                 sanitizeForStaff: false,
-                includePreCutoverLegacy: start < EP_POINTS_CUTOVER_DATE,
+                includePreCutoverLegacy: false,
             }),
             computeUserWallet(userId, { sanitizeForStaff: false }),
             RiderFuelLog.find({
@@ -98,7 +99,26 @@ router.get("/user/:id/incentive", adminAuth, async (req, res) => {
             })
                 .sort({ date: -1 })
                 .lean(),
+            WalletRedemption.find({
+                userId,
+                paymentMethod: { $in: ["Salary Add-on", "Payroll"] },
+                status: { $in: ["pending", "approved"] },
+            })
+                .sort({ createdAt: 1 })
+                .lean(),
         ]);
+
+        const salaryAddonAmount = salaryAddonRedemptions.reduce(
+            (sum, r) => sum + (Number(r.rupeeValue) || Number(r.pointsRequested) || 0),
+            0
+        );
+        const unredeemedPeriodIncentive = Math.max(
+            0,
+            Math.min(
+                Math.round(periodWallet.totalUnlockedPoints || 0),
+                Math.round(lifetimeWallet.availableToRedeem || 0)
+            )
+        );
 
         let riderFuelKm = 0;
         let riderFuelAmount = 0;
@@ -139,6 +159,19 @@ router.get("/user/:id/incentive", adminAuth, async (req, res) => {
             startDate: formatYmd(start),
             endDate: formatYmd(end),
             totalIncentive: Math.round(periodWallet.totalUnlockedPoints),
+            unredeemedPeriodIncentive,
+            salaryAddonAmount: Math.round(salaryAddonAmount),
+            salaryAddonCount: salaryAddonRedemptions.length,
+            salaryAddonRedemptions: salaryAddonRedemptions.map((r) => ({
+                _id: r._id,
+                pointsRequested: r.pointsRequested,
+                rupeeValue: r.rupeeValue || r.pointsRequested,
+                paymentMethod: r.paymentMethod,
+                payoutDetails: r.payoutDetails || "",
+                staffNote: r.staffNote || "",
+                status: r.status,
+                createdAt: r.createdAt,
+            })),
             periodUnlockedPoints: periodWallet.totalUnlockedPoints,
             periodOrderUnlockedPoints: periodWallet.orderUnlockedPoints,
             periodOrderPendingPoints: periodWallet.orderPendingPoints,
@@ -216,6 +249,7 @@ router.post("/release", adminAuth, async (req, res) => {
             bankDetails,
             updateUserDefault = false,
             baseSalary,
+            salaryAddonRedemptionIds = [],
         } = req.body;
 
         if (!userId) {
@@ -298,6 +332,44 @@ router.post("/release", adminAuth, async (req, res) => {
         } else {
             savedSlip = new SalarySlip(slipPayload);
             await savedSlip.save();
+        }
+
+        // Automatically mark included Salary Add-on EP Wallet redemptions as Paid
+        let settledRedemptionsCount = 0;
+        if (Array.isArray(salaryAddonRedemptionIds) && salaryAddonRedemptionIds.length > 0) {
+            const settleRes = await WalletRedemption.updateMany(
+                {
+                    _id: { $in: salaryAddonRedemptionIds },
+                    userId: user._id,
+                    status: { $in: ["pending", "approved"] },
+                },
+                {
+                    $set: {
+                        status: "paid",
+                        paymentMethod: "Salary Add-on",
+                        paymentReference: savedSlip.slipNumber,
+                        salarySlipId: savedSlip._id,
+                        salarySlipNumber: savedSlip.slipNumber,
+                        processedBy: req.admin?._id || req.admin?.id,
+                        processedByName: req.admin?.username || "Admin",
+                        processedAt: new Date(),
+                        adminNote: `Auto-settled with ${normalizedPayPeriod} Salary Slip (${savedSlip.slipNumber})`,
+                    },
+                }
+            );
+            settledRedemptionsCount = settleRes.modifiedCount || 0;
+            if (settledRedemptionsCount > 0) {
+                const io = req.app.get("socketio");
+                if (io) {
+                    io.emit("wallet_redemption_updated", {
+                        userId: user._id,
+                        status: "paid",
+                        paymentMethod: "Salary Add-on",
+                        salarySlipNumber: savedSlip.slipNumber,
+                        settledCount: settledRedemptionsCount,
+                    });
+                }
+            }
         }
 
         // Generate official PDF buffer
@@ -428,6 +500,7 @@ router.post("/release", adminAuth, async (req, res) => {
         res.json({
             success: true,
             slip: savedSlip,
+            settledRedemptionsCount,
             emailSent,
             emailError,
             message: emailSent

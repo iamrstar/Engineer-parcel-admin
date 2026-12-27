@@ -1065,7 +1065,7 @@ const BookingDetail = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Sales Agent */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Lead by</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Lead Generation (Lead by)</label>
             {rolesEditMode ? (
               <select
                 value={tempRoles.salesAgent || ""}
@@ -1103,7 +1103,7 @@ const BookingDetail = () => {
 
           {/* Handling Agent */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Handled by</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Lead Conversion (Handled by)</label>
             {rolesEditMode ? (
               <select
                 value={tempRoles.handlingAgent || ""}
@@ -1216,6 +1216,44 @@ const BookingDetail = () => {
           </div>
         </div>
 
+        {/* Lead Generation vs Conversion 40% / 20%+20% Attribution Summary */}
+        {(() => {
+          const getAgentId = (a) => (typeof a === "object" ? a?._id : a) || "";
+          const getAgentName = (a) => {
+            if (!a) return "";
+            if (typeof a === "object" && a.name) return a.name;
+            const idStr = typeof a === "object" ? a._id : a;
+            return riders.find((r) => r._id === idStr)?.name || "Staff Assigned";
+          };
+          const activeSales = rolesEditMode ? tempRoles.salesAgent : booking.salesAgent;
+          const activeHandling = rolesEditMode ? tempRoles.handlingAgent : booking.handlingAgent;
+          const salesId = getAgentId(activeSales);
+          const handlingId = getAgentId(activeHandling);
+
+          if (!booking.isVendorBooking && salesId && handlingId && salesId !== handlingId) {
+            return (
+              <div className="mt-3 px-3 py-2 rounded-lg bg-blue-50/80 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-xs font-semibold text-blue-800 dark:text-blue-300 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  40% Lead Share Split Equally (2 Employees):{" "}
+                  <strong>{getAgentName(activeSales)} (20% Lead Gen)</strong> +{" "}
+                  <strong>{getAgentName(activeHandling)} (20% Conversion)</strong>
+                </span>
+              </div>
+            );
+          }
+          if (!booking.isVendorBooking && (salesId || handlingId)) {
+            return (
+              <div className="mt-3 px-3 py-2 rounded-lg bg-emerald-50/80 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Single Employee Attribution (Full 40%):{" "}
+                  <strong>{getAgentName(activeSales || activeHandling)}</strong> receives full 40% Lead &amp; Conversion share
+                </span>
+              </div>
+            );
+          }
+          return null;
+        })()}
+
         {/* Admin Packing / Weight Penalty Control */}
         {isAdmin && (
           <div className="mt-4 pt-3 border-t border-gray-100 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
@@ -1274,22 +1312,55 @@ const BookingDetail = () => {
           </div>
         )}
         
-        {isAdmin && booking?.roleChangesHistory?.length > 0 && (
+        {(isAdmin || canEditRoles) && booking?.roleChangesHistory?.length > 0 && (
           <div className="mt-6 border-t border-gray-200 dark:border-white/10 pt-4">
-            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-2">
-              <RefreshCw className="w-4 h-4 text-orange-500" />
-              Internal Role Change History
+            <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <RefreshCw className="w-4 h-4 text-orange-500" />
+                Internal Role Change &amp; Attribution Log
+              </span>
+              <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                {booking.roleChangesHistory.length} {booking.roleChangesHistory.length === 1 ? "entry" : "entries"}
+              </span>
             </h4>
-            <div className="space-y-3 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
-              {booking.roleChangesHistory.slice().reverse().map((change, idx) => (
-                <div key={idx} className="bg-gray-50 dark:bg-[#111111] p-3 rounded-lg text-sm border border-gray-100 dark:border-white/5">
-                  <div className="flex justify-between items-start mb-1">
-                    <span className="font-semibold text-gray-800 dark:text-gray-200">{change.action}</span>
-                    <span className="text-xs text-gray-500">{new Date(change.timestamp).toLocaleString()}</span>
+            <div className="space-y-2.5 max-h-64 overflow-y-auto pr-2 custom-scrollbar">
+              {booking.roleChangesHistory.slice().reverse().map((change, idx) => {
+                const changedByName =
+                  change.updatedByName ||
+                  (typeof change.updatedBy === "object" ? (change.updatedBy?.name || change.updatedBy?.username) : "") ||
+                  "Admin / System";
+                const changedByRole =
+                  change.updatedByRole ||
+                  (typeof change.updatedBy === "object" ? change.updatedBy?.role : "") ||
+                  "";
+                const readableAction = (change.action || "Updated Role")
+                  .replace("salesAgent", "Lead Generation (Lead by)")
+                  .replace("handlingAgent", "Lead Conversion (Handled by)")
+                  .replace("packagingAgent", "Dispatch by")
+                  .replace("trackingAgent", "Tracking by");
+                return (
+                  <div key={idx} className="bg-gray-50 dark:bg-[#111111] p-3 rounded-lg text-sm border border-gray-200/80 dark:border-white/10">
+                    <div className="flex flex-wrap justify-between items-center gap-2 mb-1">
+                      <span className="font-semibold text-gray-900 dark:text-gray-100 text-xs sm:text-sm">
+                        {readableAction}
+                      </span>
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                        {change.timestamp ? new Date(change.timestamp).toLocaleString() : ""}
+                      </span>
+                    </div>
+                    <p className="text-gray-700 dark:text-gray-300 text-xs mb-1.5">
+                      {change.oldValueName && change.newValueName
+                        ? `${change.oldValueName} → ${change.newValueName}`
+                        : change.details}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 font-semibold text-gray-700 dark:text-gray-200">
+                        Changed by: {changedByName}{changedByRole ? ` (${changedByRole})` : ""}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-gray-600 dark:text-gray-400 text-xs mb-1">{change.details}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -1887,18 +1958,35 @@ const BookingDetail = () => {
                   )}
                 </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Pickup Date</label>
-                {editMode ? (
-                  <input
-                    type="date"
-                    value={booking.pickupDate ? new Date(booking.pickupDate).toISOString().split('T')[0] : ""}
-                    onChange={(e) => handleInputChange("pickupDate", e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  />
-                ) : (
-                  <p className="text-sm text-gray-900 dark:text-white">{booking.pickupDate ? new Date(booking.pickupDate).toLocaleDateString() : "N/A"}</p>
-                )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Booking Date</label>
+                  {editMode && isAdmin ? (
+                    <input
+                      type="date"
+                      value={(booking.bookingDate || booking.createdAt) ? (/^\d{4}-\d{2}-\d{2}$/.test(String(booking.bookingDate || "")) ? booking.bookingDate : new Date(booking.bookingDate || booking.createdAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) : ""}
+                      onChange={(e) => handleInputChange("bookingDate", e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    />
+                  ) : (
+                    <p className="text-sm text-gray-900 dark:text-white">
+                      {(booking.bookingDate || booking.createdAt) ? new Date(booking.bookingDate || booking.createdAt).toLocaleDateString('en-IN') : "N/A"}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Pickup Date</label>
+                  {editMode ? (
+                    <input
+                      type="date"
+                      value={booking.pickupDate ? new Date(booking.pickupDate).toISOString().split('T')[0] : ""}
+                      onChange={(e) => handleInputChange("pickupDate", e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    />
+                  ) : (
+                    <p className="text-sm text-gray-900 dark:text-white">{booking.pickupDate ? new Date(booking.pickupDate).toLocaleDateString() : "N/A"}</p>
+                  )}
+                </div>
               </div>
 
               <div className="border-t pt-4">
@@ -2996,7 +3084,7 @@ const BookingDetail = () => {
             <div className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Lead by</label>
+                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Lead Generation (Lead by)</label>
                   <select
                     value={typeof booking.salesAgent === 'object' ? booking.salesAgent?._id : (booking.salesAgent || '')}
                     onChange={(e) => setBooking({ ...booking, salesAgent: e.target.value })}
@@ -3007,7 +3095,7 @@ const BookingDetail = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Handled by</label>
+                  <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Lead Conversion (Handled by)</label>
                   <select
                     value={typeof booking.handlingAgent === 'object' ? booking.handlingAgent?._id : (booking.handlingAgent || '')}
                     onChange={(e) => setBooking({ ...booking, handlingAgent: e.target.value })}

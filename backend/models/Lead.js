@@ -71,6 +71,15 @@ const leadSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  leadGeneratedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  leadGeneratedByName: {
+    type: String,
+    default: ''
+  },
   declinedBy: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'

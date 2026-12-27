@@ -449,7 +449,7 @@ const Bookings = () => {
           : (b.paymentStatus || "pending")
         return {
           "Booking ID": b.bookingId,
-          "Date": b.isVendorBooking && b.pickupDate ? new Date(b.pickupDate).toLocaleDateString() : new Date(b.createdAt).toLocaleDateString(),
+          "Date": new Date(b.bookingDate || b.createdAt).toLocaleDateString(),
           "Service": b.serviceType,
           "Status": b.status,
           "Sender": b.senderDetails?.name,
@@ -1479,26 +1479,14 @@ const Bookings = () => {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">
-                          {booking.isVendorBooking && booking.pickupDate ? (
-                            new Date(booking.pickupDate).toLocaleDateString('en-GB', {
-                              day: '2-digit', month: 'short', year: 'numeric'
-                            })
-                          ) : (
-                            new Date(booking.createdAt).toLocaleDateString('en-GB', {
-                              day: '2-digit', month: 'short', year: 'numeric'
-                            })
-                          )}
+                          {new Date(booking.bookingDate || booking.createdAt).toLocaleDateString('en-GB', {
+                            day: '2-digit', month: 'short', year: 'numeric'
+                          })}
                         </div>
                         <div className="text-[10px] text-gray-400">
-                          {booking.isVendorBooking && booking.pickupDate ? (
-                            new Date(booking.pickupDate).toLocaleTimeString('en-US', {
-                              hour: '2-digit', minute: '2-digit'
-                            })
-                          ) : (
-                            new Date(booking.createdAt).toLocaleTimeString('en-US', {
-                              hour: '2-digit', minute: '2-digit'
-                            })
-                          )}
+                          {new Date(booking.bookingDate || booking.createdAt).toLocaleTimeString('en-US', {
+                            hour: '2-digit', minute: '2-digit'
+                          })}
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">

@@ -206,7 +206,14 @@ const bookingSchema = new mongoose.Schema(
     roleChangesHistory: [
       {
         action: String,
+        field: { type: String, default: "" },
+        oldValue: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        oldValueName: { type: String, default: "" },
+        newValue: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        newValueName: { type: String, default: "" },
         updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        updatedByName: { type: String, default: "" },
+        updatedByRole: { type: String, default: "" },
         timestamp: { type: Date, default: Date.now },
         details: String
       }
@@ -226,6 +233,8 @@ const bookingSchema = new mongoose.Schema(
     partnerName: { type: String }, // e.g., "ANAND CURE & CARE"
     isVendorBooking: { type: Boolean, default: false },
     vendorId: { type: String }, // Backward compatibility alias for partnerId
+    bookingDate: { type: Date, default: null }, // Explicit/canonical booking date (falls back to createdAt)
+    partnerAssignedAt: { type: Date, default: null }, // Timestamp when vendor/partner was assigned
 
     // Shipping Courier Details (Logistics Services: DTDC, Delhivery, BlueDart, etc.)
     courierName: { type: String }, // e.g., "DTDC (Hirak)", "Delhivery", "BlueDart"

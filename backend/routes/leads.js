@@ -74,6 +74,7 @@ router.get('/', authMiddleware, async (req, res) => {
     })
       .populate('assignedTo', 'name username email role')
       .populate('acceptedBy', 'name username email role')
+      .populate('leadGeneratedBy', 'name username email role')
       .sort({ createdAt: -1 });
 
     // Fetch all processed leads AND any pre-yesterday unaccepted / old leads (for Team and Archive visibility)
@@ -86,6 +87,7 @@ router.get('/', authMiddleware, async (req, res) => {
     })
       .populate('assignedTo', 'name username email role')
       .populate('acceptedBy', 'name username email role')
+      .populate('leadGeneratedBy', 'name username email role')
       .sort({ createdAt: -1 });
 
     const formatLead = (l) => {
@@ -95,6 +97,15 @@ router.get('/', authMiddleware, async (req, res) => {
       }
       if (!obj.acceptedAt) {
         obj.acceptedAt = obj.updatedAt || obj.createdAt;
+      }
+      if (!obj.leadGeneratedBy) {
+        if (obj.createdByModel === 'User' && obj.createdBy) {
+          obj.leadGeneratedBy = obj.createdBy;
+          obj.leadGeneratedByName = obj.createdByName || '';
+        } else if (obj.acceptedByModel === 'User' && obj.acceptedBy) {
+          obj.leadGeneratedBy = obj.acceptedBy;
+          obj.leadGeneratedByName = obj.acceptedByName || '';
+        }
       }
       return obj;
     };
@@ -234,6 +245,8 @@ router.post('/', authMiddleware, async (req, res) => {
       leadData.acceptedByModel = active.model;
       leadData.acceptedByName = active.name;
       leadData.acceptedAt = new Date();
+      leadData.leadGeneratedBy = active._id;
+      leadData.leadGeneratedByName = active.name;
       assignedHandlerUser = active;
     } else {
       // If submitted by Admin:
@@ -253,10 +266,22 @@ router.post('/', authMiddleware, async (req, res) => {
         leadData.acceptedByModel = 'User';
         leadData.acceptedByName = targetName;
         leadData.acceptedAt = new Date();
+        leadData.leadGeneratedBy = targetUserId;
+        leadData.leadGeneratedByName = targetName;
       } else {
         // Unassigned -> Pending available for team pool
         leadData.status = initialStatus || 'New';
         leadData.assignedTo = null;
+      }
+
+      // Allow Admin to explicitly pick who generated the lead (if different from assigned handler)
+      if (req.body.leadGeneratedBy && req.body.leadGeneratedBy.trim() !== '') {
+        const genId = req.body.leadGeneratedBy.trim();
+        const genUser = await User.findById(genId).select('name username').lean();
+        if (genUser) {
+          leadData.leadGeneratedBy = genUser._id;
+          leadData.leadGeneratedByName = genUser.name || genUser.username || '';
+        }
       }
     }
 
@@ -346,6 +371,20 @@ router.put('/:id/assign', authMiddleware, async (req, res) => {
 
     const targetName = targetUser.name || targetUser.username || 'Staff Member';
 
+    // Preserve original lead generator before updating current assigned handler
+    if (!lead.leadGeneratedBy) {
+      if (lead.createdByModel === 'User' && lead.createdBy) {
+        lead.leadGeneratedBy = lead.createdBy;
+        lead.leadGeneratedByName = lead.createdByName || '';
+      } else if (lead.acceptedByModel === 'User' && lead.acceptedBy) {
+        lead.leadGeneratedBy = lead.acceptedBy;
+        lead.leadGeneratedByName = lead.acceptedByName || '';
+      } else {
+        lead.leadGeneratedBy = targetUser._id;
+        lead.leadGeneratedByName = targetName;
+      }
+    }
+
     lead.assignedTo = targetUser._id;
     lead.assignedToModel = 'User';
     lead.acceptedByName = targetName;
@@ -397,6 +436,10 @@ router.put('/:id/accept', authMiddleware, async (req, res) => {
     lead.acceptedByModel = active.model || 'User';
     lead.acceptedByName = userName;
     lead.acceptedAt = new Date();
+    if (!lead.leadGeneratedBy && (active.model === 'User' || !active.isAdmin)) {
+      lead.leadGeneratedBy = active._id;
+      lead.leadGeneratedByName = userName;
+    }
     if (!lead.name) {
       lead.name = lead.details?.name || 'Guest Lead';
     }
@@ -437,6 +480,23 @@ router.put('/:id/take-initiative', authMiddleware, async (req, res) => {
       return res.json({ success: true, message: 'You are already the primary handler for this lead', lead });
     }
 
+    // Preserve original lead generator so takeover splits Lead Gen vs Conversion fairly
+    if (!lead.leadGeneratedBy) {
+      if (lead.createdByModel === 'User' && lead.createdBy) {
+        lead.leadGeneratedBy = lead.createdBy;
+        lead.leadGeneratedByName = lead.createdByName || '';
+      } else if (lead.acceptedByModel === 'User' && lead.acceptedBy) {
+        lead.leadGeneratedBy = lead.acceptedBy._id || lead.acceptedBy;
+        lead.leadGeneratedByName = lead.acceptedByName || '';
+      } else if (lead.assignedTo && lead.assignedToModel !== 'Admin') {
+        lead.leadGeneratedBy = lead.assignedTo._id || lead.assignedTo;
+        lead.leadGeneratedByName = prevHandlerName;
+      } else if (active.model === 'User' || !active.isAdmin) {
+        lead.leadGeneratedBy = active._id;
+        lead.leadGeneratedByName = active.name;
+      }
+    }
+
     lead.assignedTo = active._id;
     lead.assignedToModel = active.model || 'User';
     lead.acceptedBy = active._id;
@@ -468,7 +528,8 @@ router.put('/:id/take-initiative', authMiddleware, async (req, res) => {
 
     const populatedLead = await Lead.findById(lead._id)
       .populate('assignedTo', 'name username email role')
-      .populate('acceptedBy', 'name username email role');
+      .populate('acceptedBy', 'name username email role')
+      .populate('leadGeneratedBy', 'name username email role');
 
     const io = req.app.get('socketio');
     if (io) {
@@ -546,7 +607,8 @@ router.put('/:id/toggle-old', authMiddleware, async (req, res) => {
 
     const populatedLead = await Lead.findById(lead._id)
       .populate('assignedTo', 'name username email role')
-      .populate('acceptedBy', 'name username email role');
+      .populate('acceptedBy', 'name username email role')
+      .populate('leadGeneratedBy', 'name username email role');
 
     const io = req.app.get('socketio');
     if (io) {
@@ -741,7 +803,8 @@ router.post('/:id/follow-up', authMiddleware, async (req, res) => {
 
     const populatedLead = await Lead.findById(lead._id)
       .populate('assignedTo', 'name username email role')
-      .populate('acceptedBy', 'name username email role');
+      .populate('acceptedBy', 'name username email role')
+      .populate('leadGeneratedBy', 'name username email role');
 
     // Trigger personal email notification if next follow-up is scheduled
     if (sendEmailNotification && populatedLead.nextFollowUpDate && populatedLead.assignedTo) {

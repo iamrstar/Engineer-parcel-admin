@@ -7,6 +7,10 @@ const adminAuth = require("../middleware/adminAuth");
 const Booking = require("../models/Booking");
 const VendorPayment = require("../models/VendorPayment");
 const ExcelJS = require("exceljs");
+const {
+    getEffectiveBookingDate,
+    buildBookingDateRangeCondition,
+} = require("../utils/bookingDateHelpers");
 
 // Helper function to parse IST-aware date ranges (UTC+05:30)
 function getFilterDateRange(query) {
@@ -98,9 +102,9 @@ async function generateMonthlyGstData(queryParams) {
         { name: "MARCH", monthNum: 3, year: endYear },
     ];
 
-    const allBookings = await Booking.find({
-        createdAt: { $gte: fyStart, $lte: fyEnd }
-    }).sort({ createdAt: 1 }).lean();
+    const fyDateCond = buildBookingDateRangeCondition(fyStart, fyEnd);
+    const allBookings = await Booking.find(fyDateCond || {}).lean();
+    allBookings.sort((a, b) => new Date(getEffectiveBookingDate(a)) - new Date(getEffectiveBookingDate(b)));
 
     const invoicePrefix = `INV/${String(startYear).slice(-2)}-${String(endYear).slice(-2)}/`;
     let invoiceCounter = 1;
@@ -124,7 +128,9 @@ async function generateMonthlyGstData(queryParams) {
         const mEnd = new Date(`${mDef.year}-${monthStr}-${String(lastDay).padStart(2, "0")}T23:59:59.999+05:30`);
 
         const monthBookings = allBookings.filter(b => {
-            const d = new Date(b.createdAt);
+            const eff = getEffectiveBookingDate(b);
+            if (!eff) return false;
+            const d = new Date(eff);
             return d >= mStart && d <= mEnd;
         });
 
@@ -182,8 +188,8 @@ async function generateMonthlyGstData(queryParams) {
         }
 
         const sortedGroups = Array.from(groups.values()).sort((a, b) => {
-            const dateA = Math.min(...a.bookings.map(x => new Date(x.createdAt).getTime()));
-            const dateB = Math.min(...b.bookings.map(x => new Date(x.createdAt).getTime()));
+            const dateA = Math.min(...a.bookings.map(x => new Date(getEffectiveBookingDate(x)).getTime()));
+            const dateB = Math.min(...b.bookings.map(x => new Date(getEffectiveBookingDate(x)).getTime()));
             return dateA - dateB;
         });
 
@@ -207,11 +213,12 @@ async function generateMonthlyGstData(queryParams) {
             const taxableAmount = Math.round((totalInvoiceValue / 1.18) * 100) / 100;
             const gstAmount = Math.round((totalInvoiceValue - taxableAmount) * 100) / 100;
 
-            const dates = g.bookings.map(b => new Date(b.createdAt)).sort((a, b) => a - b);
+            const dates = g.bookings.map(b => new Date(getEffectiveBookingDate(b))).sort((a, b) => a - b);
             const firstDate = dates[0] || new Date();
             const lastDate = dates[dates.length - 1] || new Date();
-            const invDateStr = `${firstDate.getDate()}/${firstDate.getMonth() + 1}/${String(firstDate.getFullYear()).slice(-2)}`;
-            const invDateIso = firstDate.toISOString().slice(0, 10);
+            const istFirst = new Date(firstDate.getTime() + 5.5 * 60 * 60 * 1000);
+            const invDateStr = `${istFirst.getUTCDate()}/${istFirst.getUTCMonth() + 1}/${String(istFirst.getUTCFullYear()).slice(-2)}`;
+            const invDateIso = istFirst.toISOString().slice(0, 10);
 
             const invNo = `${invoicePrefix}${String(invoiceCounter++).padStart(2, "0")}`;
 
@@ -236,21 +243,25 @@ async function generateMonthlyGstData(queryParams) {
                 gstRate: "18%",
                 gstAmount: Math.round(gstAmount * 100) / 100,
                 invoiceValue: Math.round(totalInvoiceValue * 100) / 100,
-                bookings: g.bookings.map(b => ({
-                    _id: b._id,
-                    bookingId: b.bookingId,
-                    trackingId: b.trackingId || b.bookingId,
-                    createdAt: b.createdAt,
-                    dateFormatted: new Date(b.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
-                    sender: b.senderDetails?.name || "N/A",
-                    receiver: b.receiverDetails?.name || "N/A",
-                    origin: b.senderDetails?.city || "Dhanbad",
-                    destination: b.receiverDetails?.city || b.receiverDetails?.state || "India",
-                    weight: b.packageDetails?.weight || 0,
-                    amount: b.pricing?.totalAmount || 0,
-                    status: b.status || "Booked",
-                    paymentStatus: b.vendorPaymentStatus || "Pending"
-                }))
+                bookings: g.bookings.map(b => {
+                    const effDate = getEffectiveBookingDate(b);
+                    return {
+                        _id: b._id,
+                        bookingId: b.bookingId,
+                        trackingId: b.trackingId || b.bookingId,
+                        createdAt: effDate,
+                        bookingDate: b.bookingDate || null,
+                        dateFormatted: new Date(effDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+                        sender: b.senderDetails?.name || "N/A",
+                        receiver: b.receiverDetails?.name || "N/A",
+                        origin: b.senderDetails?.city || "Dhanbad",
+                        destination: b.receiverDetails?.city || b.receiverDetails?.state || "India",
+                        weight: b.packageDetails?.weight || 0,
+                        amount: b.pricing?.totalAmount || 0,
+                        status: b.status || "Booked",
+                        paymentStatus: b.vendorPaymentStatus || "Pending"
+                    };
+                })
             });
         });
 
@@ -639,13 +650,23 @@ router.get("/:id/orders", adminAuth, async (req, res) => {
 
         const range = getFilterDateRange(req.query);
         if (range) {
-            query.createdAt = {
-                $gte: range.start,
-                $lte: range.end
-            };
+            const dateMatch = buildBookingDateRangeCondition(range.start, range.end);
+            if (dateMatch) {
+                query.$and = [
+                    {
+                        $or: [
+                            { partnerId: { $in: partnerIds } },
+                            { vendorId: { $in: partnerIds } }
+                        ]
+                    },
+                    dateMatch,
+                ];
+                delete query.$or;
+            }
         }
 
-        const bookings = await Booking.find(query).sort({ createdAt: -1 });
+        const bookings = await Booking.find(query).lean();
+        bookings.sort((a, b) => new Date(getEffectiveBookingDate(b)) - new Date(getEffectiveBookingDate(a)));
         res.json(bookings);
     } catch (err) {
         res.status(500).json({ message: err.message });
@@ -787,10 +808,19 @@ router.get("/:id/finances", adminAuth, async (req, res) => {
 
         const range = getFilterDateRange(req.query);
         if (range) {
-            bookingQuery.createdAt = {
-                $gte: range.start,
-                $lte: range.end
-            };
+            const dateMatch = buildBookingDateRangeCondition(range.start, range.end);
+            if (dateMatch) {
+                bookingQuery.$and = [
+                    {
+                        $or: [
+                            { partnerId: { $in: partnerIds } },
+                            { vendorId: { $in: partnerIds } }
+                        ]
+                    },
+                    dateMatch,
+                ];
+                delete bookingQuery.$or;
+            }
 
             if (range.type === 'month') {
                 paymentQuery.$or = [
