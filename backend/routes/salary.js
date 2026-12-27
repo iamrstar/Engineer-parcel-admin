@@ -2,8 +2,11 @@ const express = require("express");
 const router = express.Router();
 const User = require("../models/User");
 const SalarySlip = require("../models/SalarySlip");
+const RiderFuelLog = require("../models/RiderFuelLog");
 const adminAuth = require("../middleware/adminAuth");
 const { generateSalarySlipPDF, numberToWords } = require("../utils/salaryPdfService");
+const { computeUserWallet } = require("../utils/walletService");
+const { EP_POINTS_CUTOVER_DATE } = require("../utils/incentiveCalculator");
 const nodemailer = require("nodemailer");
 const path = require("path");
 require("dotenv").config();
@@ -80,61 +83,52 @@ router.get("/user/:id/incentive", adminAuth, async (req, res) => {
             end = new Date(targetYear, targetMonthIndex + 1, 0, 23, 59, 59, 999);
         }
 
-        const Booking = require("../models/Booking");
-        const bookings = await Booking.find({
-            createdAt: { $gte: start, $lte: end },
-            $or: [
-                { salesAgent: userId },
-                { handlingAgent: userId },
-                { packagingAgent: userId }
-            ]
-        })
-            .select("bookingId createdAt pricing salesAgent handlingAgent packagingAgent isVendorBooking vendorId vendorName")
-            .lean();
+        const [userDoc, periodWallet, lifetimeWallet, fuelLogs] = await Promise.all([
+            User.findById(userId).select("name role vehicleType fuelRatePerKm").lean(),
+            computeUserWallet(userId, {
+                startDate: start,
+                endDate: end,
+                sanitizeForStaff: false,
+                includePreCutoverLegacy: start < EP_POINTS_CUTOVER_DATE,
+            }),
+            computeUserWallet(userId, { sanitizeForStaff: false }),
+            RiderFuelLog.find({
+                riderId: userId,
+                date: { $gte: start, $lte: end },
+            })
+                .sort({ date: -1 })
+                .lean(),
+        ]);
 
-        let totalIncentive = 0;
-        const orderItems = [];
+        let riderFuelKm = 0;
+        let riderFuelAmount = 0;
+        let riderFuelLogsCount = 0;
+        let riderFuelPendingKm = 0;
+        let riderFuelPendingAmount = 0;
 
-        bookings.forEach(booking => {
-            const isVendorOrder = Boolean(
-                booking.isVendorBooking ||
-                (booking.vendorId && booking.vendorId.trim() !== "")
-            );
-
-            const totalAmount = booking.pricing?.totalAmount || 0;
-            const maxIncentive = Math.min(500, totalAmount * 0.05); // 5% max 500
-            const splitIncentive = maxIncentive / 2; // 2.5% max 250
-
-            if (splitIncentive <= 0) return;
-
-            const userIdStr = userId.toString();
-            let earnedOnThisBooking = 0;
-            const rolesEarned = [];
-
-            if (booking.salesAgent && booking.salesAgent.toString() === userIdStr) {
-                earnedOnThisBooking += splitIncentive;
-                rolesEarned.push("Sales / Lead");
-            }
-            if (booking.handlingAgent && !isVendorOrder && booking.handlingAgent.toString() === userIdStr) {
-                earnedOnThisBooking += splitIncentive;
-                rolesEarned.push("Handling");
-            }
-            if (booking.packagingAgent && booking.packagingAgent.toString() === userIdStr) {
-                earnedOnThisBooking += splitIncentive;
-                rolesEarned.push("Dispatch / Packaging");
-            }
-
-            if (earnedOnThisBooking > 0) {
-                totalIncentive += earnedOnThisBooking;
-                orderItems.push({
-                    bookingId: booking.bookingId,
-                    date: booking.createdAt,
-                    orderValue: totalAmount,
-                    incentiveEarned: earnedOnThisBooking,
-                    roles: rolesEarned.join(", ")
-                });
+        fuelLogs.forEach((l) => {
+            if (l.status === "approved") {
+                riderFuelKm += Number(l.distanceKm) || 0;
+                riderFuelAmount += Number(l.fuelAmount) || 0;
+                riderFuelLogsCount += 1;
+            } else if (l.status === "pending") {
+                riderFuelPendingKm += Number(l.distanceKm) || 0;
+                riderFuelPendingAmount += Number(l.fuelAmount) || 0;
             }
         });
+
+        const orderItems = periodWallet.orderItems
+            .filter(item => item.points > 0 && item.lockState !== "ineligible")
+            .map(item => ({
+            bookingId: item.bookingId,
+            date: item.date,
+            orderValue: item.orderValue,
+            incentiveEarned: item.lockState === "unlocked" ? item.points : 0,
+            points: item.points,
+            roles: item.roles,
+            lockState: item.lockState,
+            lockReason: item.lockReason
+        }));
 
         const pad = (n) => String(n).padStart(2, "0");
         const formatYmd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -144,9 +138,27 @@ router.get("/user/:id/incentive", adminAuth, async (req, res) => {
             userId,
             startDate: formatYmd(start),
             endDate: formatYmd(end),
-            totalIncentive: Math.round(totalIncentive),
+            totalIncentive: Math.round(periodWallet.totalUnlockedPoints),
+            periodUnlockedPoints: periodWallet.totalUnlockedPoints,
+            periodOrderUnlockedPoints: periodWallet.orderUnlockedPoints,
+            periodOrderPendingPoints: periodWallet.orderPendingPoints,
+            bonusPoints: periodWallet.bonusPointsNet,
+            availableWalletBalance: lifetimeWallet.availableToRedeem,
+            pendingWalletPoints: lifetimeWallet.orderPendingPoints,
+            requestedRedemptionPoints: lifetimeWallet.requestedPendingPoints,
+            redeemedPaidPoints: lifetimeWallet.redeemedPaidPoints,
+            redeemThreshold: lifetimeWallet.threshold || 1000,
+            canRedeem: lifetimeWallet.canRedeem,
             orderCount: orderItems.length,
-            orders: orderItems
+            orders: orderItems,
+            // Rider Fuel KM Incentive Auto-Fetch
+            vehicleType: userDoc?.vehicleType || "",
+            fuelRatePerKm: Number(userDoc?.fuelRatePerKm) || 0,
+            riderFuelIncentive: Math.round(riderFuelAmount),
+            riderFuelKm: Math.round(riderFuelKm * 100) / 100,
+            riderFuelLogsCount,
+            riderFuelPendingKm: Math.round(riderFuelPendingKm * 100) / 100,
+            riderFuelPendingAmount: Math.round(riderFuelPendingAmount),
         });
     } catch (error) {
         console.error("Error fetching user incentive for salary:", error);

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import axios from "axios"
-import { MessageCircle, CheckCircle, XCircle, Search, Clock, Check, X } from "lucide-react"
+import { MessageCircle, CheckCircle, Search, Clock, Check, X, Plus } from "lucide-react"
 import toast from "react-hot-toast"
 import { useAuth } from "../contexts/AuthContext"
 
@@ -11,12 +11,42 @@ const Queries = () => {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState("all") // all, Pending, Approved, Rejected, Resolved
   const [search, setSearch] = useState("")
+  const [isRaiseOpen, setIsRaiseOpen] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [formData, setFormData] = useState({
+    type: "Leave Application",
+    subject: "",
+    description: "",
+  })
   const { user } = useAuth()
-  const isAdmin = user && (!user.role || user.role === 'admin')
+  const isAdmin = user && (!user.role || ["admin", "main_admin", "office_admin"].includes(String(user.role).toLowerCase()))
 
   useEffect(() => {
     fetchQueries()
   }, [])
+
+  const handleRaiseSubmit = async (e) => {
+    e.preventDefault()
+    if (!formData.subject.trim() || !formData.description.trim()) {
+      toast.error("Subject and Description are required")
+      return
+    }
+    setSubmitting(true)
+    try {
+      const token = localStorage.getItem("token") || localStorage.getItem("adminToken")
+      await axios.post(`${import.meta.env.VITE_API_URL}/api/queries`, formData, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      toast.success("Query / Leave request submitted!")
+      setIsRaiseOpen(false)
+      setFormData({ type: "Leave Application", subject: "", description: "" })
+      fetchQueries()
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to submit query")
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   const fetchQueries = async () => {
     setLoading(true)
@@ -81,14 +111,26 @@ const Queries = () => {
   return (
     <div className="p-4 sm:p-6 lg:p-8">
       {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-3">
-          <MessageCircle className="h-8 w-8 text-indigo-600" />
-          {isAdmin ? "Manage Queries & Leaves" : "My Queries"}
-        </h1>
-        <p className="mt-2 text-gray-500 font-medium">
-          {isAdmin ? "Review and respond to staff leave applications and issues." : "Track your submitted queries and leave applications."}
-        </p>
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-3">
+            <MessageCircle className="h-8 w-8 text-indigo-600" />
+            {isAdmin ? "Manage Queries & Leaves" : "Raise Query / Leave Issue"}
+          </h1>
+          <p className="mt-2 text-gray-500 font-medium">
+            {isAdmin ? "Review and respond to staff leave applications and issues." : "Apply for leave, report an issue, and track admin responses."}
+          </p>
+        </div>
+        {!isAdmin && (
+          <button
+            type="button"
+            onClick={() => setIsRaiseOpen(true)}
+            className="inline-flex items-center gap-2 px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-2xl shadow-md shadow-indigo-500/20 transition-all w-fit"
+          >
+            <Plus className="h-4 w-4" />
+            Raise Query / Leave
+          </button>
+        )}
       </div>
 
       {/* Controls */}
@@ -206,6 +248,79 @@ const Queries = () => {
 
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Raise Query / Leave Modal */}
+      {isRaiseOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50">
+              <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <MessageCircle className="h-5 w-5 text-indigo-600" />
+                Raise Query / Leave Application
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsRaiseOpen(false)}
+                className="text-gray-400 hover:text-gray-600 hover:bg-gray-200 p-1.5 rounded-full transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleRaiseSubmit} className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Query Type</label>
+                <select
+                  className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={formData.type}
+                  onChange={(e) => setFormData({ ...formData, type: e.target.value })}
+                >
+                  <option value="Leave Application">Leave Application</option>
+                  <option value="Issue">Report an Issue</option>
+                  <option value="General Query">General Query</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Subject *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="E.g., Sick Leave for Tomorrow / Issue with Docket"
+                  className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={formData.subject}
+                  onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Description *</label>
+                <textarea
+                  required
+                  rows={4}
+                  placeholder="Provide dates or issue details..."
+                  className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                />
+              </div>
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsRaiseOpen(false)}
+                  className="flex-1 py-2.5 px-4 bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 py-2.5 px-4 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 shadow-md disabled:opacity-70"
+                >
+                  {submitting ? "Submitting..." : "Submit to Admin"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

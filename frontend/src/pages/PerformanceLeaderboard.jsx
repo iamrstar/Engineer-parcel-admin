@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
-import { Trophy, TrendingUp, DollarSign, Package, Calendar, Award, Star, Info, X, Check, Copy, ExternalLink, Search, Eye, ArrowRight } from "lucide-react";
+import { Trophy, Package, Calendar, Award, Star, Info, X, Check, Copy, ExternalLink, Search, ArrowRight } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -330,8 +330,8 @@ const PerformanceLeaderboard = () => {
             </h1>
             <p className="text-gray-500 dark:text-gray-400 mt-1">
               {isAdmin 
-                ? 'Track staff involvement, audit associated orders, and manage incentive points.' 
-                : 'Track your involvement and performance points for incentives.'}
+                ? 'Track staff attendance, order involvement, and admin performance marks.' 
+                : 'Track your attendance, order involvement, and performance score.'}
             </p>
           </div>
           
@@ -912,15 +912,15 @@ const PerformanceLeaderboard = () => {
                 <ul className="space-y-2 text-sm text-gray-600 dark:text-gray-300 ml-7">
                   <li className="flex items-center gap-2">
                     <span className="font-bold text-blue-600 dark:text-blue-400">+2 points</span>
-                    <span>For <strong>Sales / Lead by</strong> (Direct orders only; blocked for vendor orders)</span>
+                    <span>For <strong>Sales / Lead by</strong> activity score (Note: EP Wallet incentives are tracked separately and exclude Partner orders)</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <span className="font-bold text-blue-600 dark:text-blue-400">+1 point</span>
-                    <span>For <strong>Handled by</strong> (Direct orders only; blocked for vendor orders)</span>
+                    <span>For <strong>Handled by</strong> activity score</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <span className="font-bold text-blue-600 dark:text-blue-400">+1 point</span>
-                    <span>For <strong>Dispatch by</strong> (All orders including vendor orders)</span>
+                    <span>For <strong>Dispatch by</strong> activity score</span>
                   </li>
                 </ul>
               </div>

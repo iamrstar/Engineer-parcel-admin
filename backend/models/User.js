@@ -50,6 +50,16 @@ const userSchema = new mongoose.Schema(
             enum: ["offices_only", "pan_india", "global"],
             default: "offices_only",
         },
+        vehicleType: {
+            type: String,
+            enum: ["", "two_wheeler", "four_wheeler"],
+            default: "",
+        },
+        fuelRatePerKm: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
         designation: {
             type: String,
             default: "Operations Staff",

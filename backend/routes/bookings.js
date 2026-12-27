@@ -5,12 +5,21 @@ const mongoose = require("mongoose");
 const authMiddleware = require("../middleware/auth");
 const adminAuth = require("../middleware/adminAuth");
 const Razorpay = require("razorpay");
-const { generateReceiptPDF, generateOfficeLabelPDF } = require("../utils/pdfService");
+const { generateOfficeLabelPDF } = require("../utils/pdfService");
 const sendEmail = require("../utils/sendEmail");
 const Partner = require("../models/Partner");
 const Attendance = require("../models/Attendance");
 const PerformanceMark = require("../models/PerformanceMark");
 const User = require("../models/User");
+const { calculateBookingsIncentivesBatch } = require("../utils/incentiveCalculator");
+const { getActiveIncentiveConfig } = require("../utils/walletService");
+const WalletTransaction = require("../models/WalletTransaction");
+const {
+  isPartnerOrderDoc,
+  usesPartnerSettlement,
+  applyEffectivePaymentFilter,
+  EFFECTIVE_PAYMENT_PIPELINE_STAGES,
+} = require("../utils/paymentQueryHelpers");
 
 // Initialize Razorpay
 let razorpay;
@@ -237,13 +246,6 @@ router.get("/stats/performance-leaderboard", adminAuth, async (req, res) => {
 
     // Calculate Order Points
     bookings.forEach(booking => {
-      // Only partner vendor bookings (PARTxxx) are vendor orders.
-      // Courier partners (DTDC, BlueDart, etc.) assigned to normal bookings are NOT vendor bookings.
-      const isVendorOrder = Boolean(
-        booking.isVendorBooking ||
-        (booking.vendorId && booking.vendorId.trim() !== "")
-      );
-
       const orderItem = {
         _id: booking._id,
         bookingId: booking.bookingId || `EP-${booking._id.toString().slice(-6).toUpperCase()}`,
@@ -349,78 +351,81 @@ router.get("/stats/incentive-report", adminAuth, async (req, res) => {
 
     const bookingQuery = dateFilterQuery.$gte ? { createdAt: dateFilterQuery } : {};
 
-    // Fetch bookings where salesAgent, handlingAgent or packagingAgent exists
+    // Fetch bookings where at least one incentive role is assigned (partner orders show as 0 pts: "Partner order")
     bookingQuery.$or = [
       { salesAgent: { $exists: true, $ne: null } },
       { handlingAgent: { $exists: true, $ne: null } },
-      { packagingAgent: { $exists: true, $ne: null } }
+      { packagingAgent: { $exists: true, $ne: null } },
+      { trackingAgent: { $exists: true, $ne: null } }
     ];
 
     const bookings = await Booking.find(bookingQuery)
       .populate('salesAgent', 'name role')
       .populate('handlingAgent', 'name role')
       .populate('packagingAgent', 'name role')
-      .select('bookingId createdAt pricing salesAgent handlingAgent packagingAgent isVendorBooking vendorId vendorName')
+      .populate('trackingAgent', 'name role')
+      .select('bookingId createdAt status paymentStatus amountReceived pricing salesAgent handlingAgent packagingAgent trackingAgent isVendorBooking partnerId partnerName vendorId vendorName bookingSource leadId expenses packingPenalty packingPenaltyReason senderDetails.phone receiverDetails.phone receiverDetails.pincode')
       .lean();
 
+    const activeCfg = await getActiveIncentiveConfig({ sanitizeForStaff: false });
+    const batchResults = calculateBookingsIncentivesBatch(bookings, activeCfg);
     const incentiveEvents = [];
 
     bookings.forEach(booking => {
-      const isVendorOrder = Boolean(
-        booking.isVendorBooking ||
-        (booking.vendorId && booking.vendorId.trim() !== "")
-      );
+      const resData = batchResults.get((booking._id || booking.bookingId).toString());
+      if (!resData) return;
 
-      const totalAmount = booking.pricing?.totalAmount || 0;
-      const maxIncentive = Math.min(500, totalAmount * 0.05); // 5% max 500
-      const splitIncentive = maxIncentive / 2; // 2.5% max 250
-
-      if (splitIncentive <= 0) return;
-
-      // Check Sales Agent (Converted Lead / Booking Creator)
-      if (booking.salesAgent) {
-        if (!userId || userId === 'all' || booking.salesAgent._id.toString() === userId) {
+      resData.entries.forEach(entry => {
+        if (!userId || userId === 'all' || entry.staffIdStr === userId) {
           incentiveEvents.push({
+            bookingObjectId: booking._id,
             bookingId: booking.bookingId,
             date: booking.createdAt,
-            staffId: booking.salesAgent._id,
-            staffName: booking.salesAgent.name,
-            role: 'Sales / Lead',
-            orderValue: totalAmount,
-            incentiveEarned: splitIncentive
+            staffId: entry.staffId,
+            staffName: entry.staffName,
+            role: entry.role,
+            orderValue: entry.orderValue,
+            incentiveEarned: entry.incentiveEarned,
+            points: entry.points,
+            lockState: entry.lockState,
+            lockReason: entry.lockReason,
+            marginAdjusted: entry.marginAdjusted,
+            forfeited: entry.forfeited,
+            isBonus: false
           });
         }
-      }
+      });
+    });
 
-      // Check Handling Agent (Blocked for vendor-assigned orders)
-      if (booking.handlingAgent && !isVendorOrder) {
-        if (!userId || userId === 'all' || booking.handlingAgent._id.toString() === userId) {
-          incentiveEvents.push({
-            bookingId: booking.bookingId,
-            date: booking.createdAt,
-            staffId: booking.handlingAgent._id,
-            staffName: booking.handlingAgent.name,
-            role: 'Handled by',
-            orderValue: totalAmount,
-            incentiveEarned: splitIncentive
-          });
-        }
-      }
+    const txQuery = { status: 'approved' };
+    if (dateFilterQuery.$gte) {
+      txQuery.createdAt = dateFilterQuery;
+    }
+    if (userId && userId !== 'all') {
+      txQuery.userId = userId;
+    }
+    const walletTxs = await WalletTransaction.find(txQuery)
+      .populate('userId', 'name role')
+      .lean();
 
-      // Check Packaging Agent (Dispatch by - Allowed for vendor orders)
-      if (booking.packagingAgent) {
-        if (!userId || userId === 'all' || booking.packagingAgent._id.toString() === userId) {
-          incentiveEvents.push({
-            bookingId: booking.bookingId,
-            date: booking.createdAt,
-            staffId: booking.packagingAgent._id,
-            staffName: booking.packagingAgent.name,
-            role: 'Dispatch by',
-            orderValue: totalAmount,
-            incentiveEarned: splitIncentive
-          });
-        }
-      }
+    walletTxs.forEach(tx => {
+      const pts = Number(tx.points) || 0;
+      incentiveEvents.push({
+        bookingId: tx.bookingId || tx.type.replace('bonus_', '').replace('_', ' ').toUpperCase(),
+        date: tx.createdAt,
+        staffId: tx.userId?._id || tx.userId,
+        staffName: tx.userName || tx.userId?.name || 'Unknown',
+        role: tx.title,
+        orderValue: 0,
+        incentiveEarned: pts,
+        points: pts,
+        lockState: pts < 0 ? 'forfeited' : 'unlocked',
+        lockReason: tx.notes || tx.type,
+        marginAdjusted: false,
+        forfeited: pts < 0,
+        isBonus: true,
+        transactionType: tx.type
+      });
     });
 
     // Sort by date descending
@@ -485,13 +490,7 @@ router.get("/stats/dashboard", authMiddleware, async (req, res) => {
 
     const { paymentStatus, serviceType, bookingStatus, startDate, endDate } = req.query;
 
-    if (paymentStatus && paymentStatus !== "all") {
-      if (paymentStatus === "unpaid") {
-        query.paymentStatus = { $ne: "paid" };
-      } else {
-        query.paymentStatus = paymentStatus;
-      }
-    }
+    applyEffectivePaymentFilter(query, paymentStatus);
 
     if (serviceType && serviceType !== "all") {
       query.serviceType = serviceType;
@@ -547,9 +546,17 @@ router.get("/stats/dashboard", authMiddleware, async (req, res) => {
       revenueQuery.status = { $ne: "cancelled" };
     }
 
-    const totalRevenue = await Booking.aggregate([
+    const totalRevenueAgg = await Booking.aggregate([
       { $match: revenueQuery },
-      { $group: { _id: null, total: { $sum: { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } } } } },
+      ...EFFECTIVE_PAYMENT_PIPELINE_STAGES,
+      {
+        $group: {
+          _id: null,
+          total: { $sum: "$_totalAmountNum" },
+          paidRevenue: { $sum: "$_effectivePaidAmount" },
+          pendingRevenue: { $sum: { $max: [0, { $subtract: ["$_totalAmountNum", "$_effectivePaidAmount"] }] } },
+        },
+      },
     ]);
 
     res.json({
@@ -557,7 +564,9 @@ router.get("/stats/dashboard", authMiddleware, async (req, res) => {
       pendingBookings,
       deliveredBookings,
       inTransitBookings,
-      totalRevenue: totalRevenue[0]?.total || 0,
+      totalRevenue: totalRevenueAgg[0]?.total || 0,
+      paidRevenue: totalRevenueAgg[0]?.paidRevenue || 0,
+      pendingRevenue: totalRevenueAgg[0]?.pendingRevenue || 0,
     });
   } catch (error) {
     console.error(error);
@@ -647,15 +656,8 @@ router.get("/sales/report", adminAuth, async (req, res) => {
       cancelledMatch.serviceType = serviceType;
     }
 
-    if (paymentStatus && paymentStatus !== "all") {
-      if (paymentStatus === "due") {
-        match.paymentStatus = { $ne: "paid" };
-        cancelledMatch.paymentStatus = { $ne: "paid" };
-      } else {
-        match.paymentStatus = paymentStatus;
-        cancelledMatch.paymentStatus = paymentStatus;
-      }
-    }
+    applyEffectivePaymentFilter(match, paymentStatus);
+    applyEffectivePaymentFilter(cancelledMatch, paymentStatus);
 
     if (req.admin && req.admin.officeId) {
       match.officeId = req.admin.officeId;
@@ -681,42 +683,41 @@ router.get("/sales/report", adminAuth, async (req, res) => {
     // Determine grouping format: daily if date range is given, otherwise monthly
     const dateFormat = (startDate && endDate) ? "%Y-%m-%d" : "%Y-%m";
 
-    // 1️⃣ Monthly/Daily report data (existing)
+    // 1️⃣ Monthly/Daily report data (Partner orders >= 2026-12-16 use Partner settlement; older/direct orders use paymentStatus)
     const reportData = await Booking.aggregate([
       { $match: match },
       effectiveDateStage,
       { $match: { effectiveDate: { $ne: null } } },
+      ...EFFECTIVE_PAYMENT_PIPELINE_STAGES,
       {
         $group: {
           _id: { $dateToString: { format: dateFormat, date: "$effectiveDate", timezone: "Asia/Kolkata" } },
           totalAmount: {
-            $sum: { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }
+            $sum: "$_totalAmountNum"
           },
           collectedAmount: {
-            $sum: {
-              $cond: [{ $eq: ["$paymentStatus", "paid"] }, { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }, 0]
-            }
+            $sum: "$_effectivePaidAmount"
           },
           totalBookings: { $sum: 1 },
           dueOrders: {
             $sum: {
               $cond: [
-                { $lte: [{ $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }, 0] },
+                { $lte: ["$_totalAmountNum", 0] },
                 1, 0
               ]
             }
           },
           paidOrders: {
             $sum: {
-              $cond: [{ $eq: ["$paymentStatus", "paid"] }, 1, 0]
+              $cond: [{ $eq: ["$_effectivePaymentStatus", "paid"] }, 1, 0]
             }
           },
           // COD vs Online split
           codAmount: {
             $sum: {
               $cond: [
-                { $and: [{ $eq: ["$paymentStatus", "paid"] }, { $eq: ["$paymentMethod", "COD"] }] },
-                { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }, 0
+                { $and: [{ $eq: ["$_effectivePaymentStatus", "paid"] }, { $eq: ["$paymentMethod", "COD"] }] },
+                "$_totalAmountNum", 0
               ]
             }
           },
@@ -730,11 +731,11 @@ router.get("/sales/report", adminAuth, async (req, res) => {
               $cond: [
                 {
                   $and: [
-                    { $eq: ["$paymentStatus", "paid"] },
+                    { $eq: ["$_effectivePaymentStatus", "paid"] },
                     { $in: ["$paymentMethod", ["online", "Online"]] }
                   ]
                 },
-                { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }, 0
+                "$_totalAmountNum", 0
               ]
             }
           },
@@ -767,21 +768,20 @@ router.get("/sales/report", adminAuth, async (req, res) => {
     // 2️⃣ Service-wise breakdown
     const serviceBreakdown = await Booking.aggregate([
       { $match: match },
+      ...EFFECTIVE_PAYMENT_PIPELINE_STAGES,
       {
         $group: {
           _id: "$serviceType",
           totalBookings: { $sum: 1 },
           totalRevenue: {
-            $sum: { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }
+            $sum: "$_totalAmountNum"
           },
           collectedRevenue: {
-            $sum: {
-              $cond: [{ $eq: ["$paymentStatus", "paid"] }, { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }, 0]
-            }
+            $sum: "$_effectivePaidAmount"
           },
           paidOrders: {
             $sum: {
-              $cond: [{ $eq: ["$paymentStatus", "paid"] }, 1, 0]
+              $cond: [{ $eq: ["$_effectivePaymentStatus", "paid"] }, 1, 0]
             }
           }
         }
@@ -1144,65 +1144,34 @@ router.get("/", authMiddleware, async (req, res) => {
 
     const paymentStatsPromise = Booking.aggregate([
       { $match: statsMatch },
+      ...EFFECTIVE_PAYMENT_PIPELINE_STAGES,
       {
         $group: {
           _id: null,
           totalPaidAmount: {
-            $sum: {
-              $cond: [
-                { $eq: ["$paymentStatus", "paid"] },
-                { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } },
-                {
-                  $cond: [
-                    { $eq: ["$paymentStatus", "partial"] },
-                    { $convert: { input: "$amountReceived", to: "double", onError: 0, onNull: 0 } },
-                    0
-                  ]
-                }
-              ]
-            }
+            $sum: "$_effectivePaidAmount"
           },
           totalPendingAmount: {
             $sum: {
-              $cond: [
-                { $eq: ["$paymentStatus", "paid"] },
-                0,
-                {
-                  $cond: [
-                    { $eq: ["$paymentStatus", "partial"] },
-                    {
-                      $max: [
-                        0,
-                        {
-                          $subtract: [
-                            { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } },
-                            { $convert: { input: "$amountReceived", to: "double", onError: 0, onNull: 0 } }
-                          ]
-                        }
-                      ]
-                    },
-                    { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }
-                  ]
-                }
-              ]
+              $max: [0, { $subtract: ["$_totalAmountNum", "$_effectivePaidAmount"] }]
             }
           },
           totalAmount: {
-            $sum: { $convert: { input: "$pricing.totalAmount", to: "double", onError: 0, onNull: 0 } }
+            $sum: "$_totalAmountNum"
           },
           paidCount: {
-            $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, 1, 0] }
+            $sum: { $cond: [{ $eq: ["$_effectivePaymentStatus", "paid"] }, 1, 0] }
           },
           pendingCount: {
             $sum: {
               $cond: [
-                { $ne: ["$paymentStatus", "paid"] },
+                { $ne: ["$_effectivePaymentStatus", "paid"] },
                 1, 0
               ]
             }
           },
           partialCount: {
-            $sum: { $cond: [{ $eq: ["$paymentStatus", "partial"] }, 1, 0] }
+            $sum: { $cond: [{ $eq: ["$_effectivePaymentStatus", "partial"] }, 1, 0] }
           },
           totalCount: { $sum: 1 }
         }
@@ -1307,33 +1276,9 @@ router.get("/", authMiddleware, async (req, res) => {
       }
     ]);
 
-    // Apply paymentStatus filter if specified
+    // Apply paymentStatus filter (Partner orders >= 2026-12-16 use vendorPaymentStatus)
     const { paymentStatus } = req.query;
-    if (paymentStatus && paymentStatus !== "all") {
-      const lowerPayment = paymentStatus.toLowerCase();
-      if (lowerPayment === "pending") {
-        const pendingCondition = {
-          $or: [
-            { paymentStatus: "pending" },
-            { paymentStatus: "partial" },
-            { paymentStatus: { $exists: false } },
-            { paymentStatus: null },
-            { paymentStatus: "" }
-          ]
-        };
-        if (query.$and) {
-          query.$and.push(pendingCondition);
-        } else {
-          query.$and = [pendingCondition];
-        }
-      } else if (lowerPayment === "paid") {
-        query.paymentStatus = "paid";
-      } else if (lowerPayment === "partial") {
-        query.paymentStatus = "partial";
-      } else {
-        query.paymentStatus = lowerPayment;
-      }
-    }
+    applyEffectivePaymentFilter(query, paymentStatus);
 
     const [bookingsRaw, total, paymentStats, verificationStats] = await Promise.all([
       Booking.find(query)
@@ -1592,35 +1537,11 @@ router.get("/export", adminAuth, async (req, res) => {
       query.$and.push({ $or: searchOr });
     }
 
-    if (paymentStatus && paymentStatus !== "all") {
-      const lowerPayment = paymentStatus.toLowerCase();
-      if (lowerPayment === "pending") {
-        const pendingCondition = {
-          $or: [
-            { paymentStatus: "pending" },
-            { paymentStatus: "partial" },
-            { paymentStatus: { $exists: false } },
-            { paymentStatus: null },
-            { paymentStatus: "" }
-          ]
-        };
-        if (query.$and) {
-          query.$and.push(pendingCondition);
-        } else {
-          query.$and = [pendingCondition];
-        }
-      } else if (lowerPayment === "paid") {
-        query.paymentStatus = "paid";
-      } else if (lowerPayment === "partial") {
-        query.paymentStatus = "partial";
-      } else {
-        query.paymentStatus = lowerPayment;
-      }
-    }
+    applyEffectivePaymentFilter(query, paymentStatus);
 
     const bookings = await Booking.find(query)
       .sort({ createdAt: -1 })
-      .select("bookingId trackingId vendorTrackingId serviceType status senderDetails receiverDetails pricing createdAt packageDetails weight km edl vendorName paymentStatus paymentMethod")
+      .select("bookingId trackingId vendorTrackingId serviceType status senderDetails receiverDetails pricing createdAt packageDetails weight km edl vendorName paymentStatus paymentMethod isVendorBooking partnerId partnerName vendorId vendorPaymentStatus vendorPaidAmount customerAmount codAmount")
       .lean();
 
     res.json(bookings);
@@ -1796,7 +1717,9 @@ router.put(["/bulk/assign-vendor", "/bulk/assign-partner"], adminAuth, async (re
       };
 
       if (pricePerKg > 0) {
-        updateDoc["pricing.totalAmount"] = Math.round(chargeable * pricePerKg * 100) / 100;
+        const partnerTotal = Math.round(chargeable * pricePerKg * 100) / 100;
+        updateDoc["pricing.basePrice"] = partnerTotal;
+        updateDoc["pricing.totalAmount"] = partnerTotal;
       } else {
         // If partner doesn't have a special per-kg rate, preserve or calculate proper totalAmount
         const currentTotal = Number(booking.pricing?.totalAmount) || 0;
@@ -1917,9 +1840,32 @@ router.put("/bulk/payment-status", adminAuth, async (req, res) => {
 
     for (const booking of bookingsToUpdate) {
       const fullAmount = Number(booking.pricing?.totalAmount || booking.totalAmount || 0);
-      booking.paymentStatus = paymentStatus;
-      if (paymentStatus === "paid") {
-        booking.amountReceived = fullAmount;
+      const isNewPartnerSettlement = usesPartnerSettlement(booking);
+
+      if (isNewPartnerSettlement) {
+        // Partner orders from 2026-12-16 onwards track Paid/Pending on Partner Settlement side
+        booking.vendorPaymentStatus =
+          paymentStatus === "paid"
+            ? "Paid"
+            : paymentStatus === "partial"
+              ? "Partially Paid"
+              : "Pending";
+        if (paymentStatus === "paid") {
+          booking.vendorPaidAmount = fullAmount;
+          booking.vendorPaymentDate = new Date();
+          booking.vendorPaymentMethod = paymentMode || booking.vendorPaymentMethod || "Bank Transfer";
+        } else if (paymentStatus === "pending") {
+          booking.vendorPaidAmount = 0;
+        }
+      } else {
+        booking.paymentStatus = paymentStatus;
+        if (paymentStatus === "paid") {
+          booking.amountReceived = fullAmount;
+          if (isPartnerOrderDoc(booking)) {
+            booking.vendorPaymentStatus = "Paid";
+            booking.vendorPaidAmount = fullAmount;
+          }
+        }
       }
       if (paymentMode) {
         booking.paymentMode = paymentMode;
@@ -3401,6 +3347,44 @@ router.put("/:id/expenses", authMiddleware, async (req, res) => {
   } catch (error) {
     console.error("Error updating shipment expenses:", error);
     res.status(500).json({ success: false, message: error.message || "Server error updating shipment expenses" });
+  }
+});
+
+/**
+ * @route   PUT /api/bookings/:id/packing-penalty
+ * @desc    Toggle Packing / Weight Penalty on a booking (forfeits Packing & Dispatch EP Points)
+ * @access  Admin only
+ */
+router.put("/:id/packing-penalty", adminAuth, async (req, res) => {
+  try {
+    const { packingPenalty = false, packingPenaltyReason = "" } = req.body;
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: "Booking not found" });
+    }
+
+    booking.packingPenalty = Boolean(packingPenalty);
+    booking.packingPenaltyReason = Boolean(packingPenalty)
+      ? String(packingPenaltyReason || "Packing / Weight penalty").trim()
+      : "";
+
+    await booking.save();
+
+    res.json({
+      success: true,
+      message: booking.packingPenalty
+        ? "Packing/Weight penalty applied (Dispatch EP Points forfeited)"
+        : "Packing/Weight penalty removed",
+      booking: {
+        _id: booking._id,
+        bookingId: booking.bookingId,
+        packingPenalty: booking.packingPenalty,
+        packingPenaltyReason: booking.packingPenaltyReason
+      }
+    });
+  } catch (error) {
+    console.error("Error updating packing penalty:", error);
+    res.status(500).json({ success: false, message: error.message || "Failed to update packing penalty" });
   }
 });
 

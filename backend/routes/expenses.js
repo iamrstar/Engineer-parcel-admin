@@ -5,8 +5,29 @@ const fs = require("fs");
 const multer = require("multer");
 const mongoose = require("mongoose");
 const Expense = require("../models/Expense");
+const FixedExpense = require("../models/FixedExpense");
 const Booking = require("../models/Booking");
+const User = require("../models/User");
+const SalarySlip = require("../models/SalarySlip");
+const WalletRedemption = require("../models/WalletRedemption");
+const RiderFuelLog = require("../models/RiderFuelLog");
 const authMiddleware = require("../middleware/auth");
+
+const classifySlipEarnings = (earnings = []) => {
+  let orderIncentive = 0;
+  let fuelAllowance = 0;
+  (earnings || []).forEach((item) => {
+    const n = String(item.name || "").toLowerCase();
+    const amt = Number(item.amount) || 0;
+    if (n.includes("fuel")) {
+      fuelAllowance += amt;
+    } else if (n.includes("incentive")) {
+      orderIncentive += amt;
+    }
+  });
+  return { orderIncentive, fuelAllowance };
+};
+const adminAuth = require("../middleware/adminAuth");
 
 // Ensure upload directory exists for receipts
 const uploadDir = path.join(__dirname, "../uploads/expenses");
@@ -73,8 +94,10 @@ router.get("/pnl-analytics", authMiddleware, async (req, res) => {
       bookingMatch.officeId = req.admin.officeId;
     }
 
-    // 2. Build Expense Match Filter
-    const expenseMatch = {};
+    // 2. Build Expense Match Filter (exclude pending/rejected staff claims from P&L)
+    const expenseMatch = {
+      approvalStatus: { $nin: ["pending", "rejected"] }
+    };
     if (startDate || endDate) {
       expenseMatch.date = dateQuery;
     }
@@ -402,7 +425,9 @@ router.get("/", authMiddleware, async (req, res) => {
       officeId
     } = req.query;
 
-    const query = {};
+    const query = {
+      approvalStatus: { $nin: ["pending", "rejected"] }
+    };
 
     if (category && category !== "all") {
       query.category = category;
@@ -494,6 +519,10 @@ router.post("/", authMiddleware, upload.single("receipt"), async (req, res) => {
       paymentStatus,
       date,
       paidTo,
+      staffId,
+      staffName,
+      recipientType,
+      roomOrUnit,
       officeId,
       notes
     } = req.body;
@@ -510,6 +539,12 @@ router.post("/", authMiddleware, upload.single("receipt"), async (req, res) => {
     const userName = req.admin ? req.admin.username : (req.user ? req.user.name : "Admin");
     const userId = req.admin ? req.admin._id : (req.user ? req.user._id : null);
 
+    let resolvedStaffName = staffName ? String(staffName).trim() : "";
+    if (staffId && !resolvedStaffName && mongoose.Types.ObjectId.isValid(staffId)) {
+      const sDoc = await User.findById(staffId).select("name").lean();
+      if (sDoc?.name) resolvedStaffName = sDoc.name;
+    }
+
     const expense = new Expense({
       title: title.trim(),
       category,
@@ -517,7 +552,14 @@ router.post("/", authMiddleware, upload.single("receipt"), async (req, res) => {
       paymentMode: paymentMode || "UPI",
       paymentStatus: paymentStatus || "Paid",
       date: date ? new Date(date) : new Date(),
-      paidTo: paidTo ? paidTo.trim() : "",
+      paidTo: paidTo ? paidTo.trim() : resolvedStaffName,
+      staffId: staffId && mongoose.Types.ObjectId.isValid(staffId) ? staffId : null,
+      staffName: resolvedStaffName,
+      recipientType: recipientType || (staffId ? "staff" : "other"),
+      roomOrUnit: roomOrUnit ? String(roomOrUnit).trim() : "",
+      source: "admin_entry",
+      approvalStatus: "approved",
+      reimbursementStatus: "not_applicable",
       officeId: officeId || (req.admin?.officeId || req.user?.officeId || null),
       receiptImage: req.file ? `/uploads/expenses/${req.file.filename}` : "",
       notes: notes ? notes.trim() : "",
@@ -535,6 +577,863 @@ router.post("/", authMiddleware, upload.single("receipt"), async (req, res) => {
   } catch (error) {
     console.error("Error creating expense:", error);
     res.status(500).json({ success: false, message: error.message || "Failed to create expense" });
+  }
+});
+
+// ============================================================================
+// EXPENSE TRACKER: MONTHLY REVENUE DILUTION, FIXED COSTS & DRILL-DOWN BREAKUPS
+// ============================================================================
+
+const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const FUEL_TRAVEL_CATEGORIES = new Set(["Rider & Fuel", "Travel Allowances", "Fuel & Conveyance"]);
+const SALARY_CATEGORIES = new Set(["Salaries & Staff", "Salaries & Incentives"]);
+const RENT_CATEGORIES = new Set(["Monthly Rent", "Office Rent & Utilities"]);
+const ELECTRICITY_CATEGORIES = new Set(["Electricity & Utilities"]);
+const INCENTIVE_CATEGORIES = new Set(["Incentives"]);
+
+function getUserMonthlyBaseSalary(u) {
+  const s = u?.salaryDetails || {};
+  return (
+    (Number(s.basicSalary) || 0) +
+    (Number(s.hra) || 0) +
+    (Number(s.conveyanceAllowance) || 0) +
+    (Number(s.specialAllowance) || 0) +
+    (Number(s.medicalAllowance) || 0)
+  );
+}
+
+function getMonthBoundsIst(ym) {
+  const [yStr, mStr] = String(ym).split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const lastDay = new Date(y, m, 0).getDate();
+  const mm = String(m).padStart(2, "0");
+  const dd = String(lastDay).padStart(2, "0");
+  return {
+    start: new Date(`${y}-${mm}-01T00:00:00.000+05:30`),
+    end: new Date(`${y}-${mm}-${dd}T23:59:59.999+05:30`),
+  };
+}
+
+/**
+ * @route   GET /api/expenses/tracker/monthly?month=YYYY-MM&year=YYYY
+ * @desc    Full Month Revenue Dilution, Fixed Recurring, Auto-Salaries, Drill-Down Breakups & 12-Month Trend
+ */
+router.get("/tracker/monthly", adminAuth, async (req, res) => {
+  try {
+    const now = new Date();
+    const defaultYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const selectedMonth = /^\d{4}-\d{2}$/.test(String(req.query.month || ""))
+      ? String(req.query.month)
+      : defaultYm;
+    const selectedYear = /^\d{4}$/.test(String(req.query.year || ""))
+      ? Number(req.query.year)
+      : Number(selectedMonth.split("-")[0]);
+
+    const { start: mStart, end: mEnd } = getMonthBoundsIst(selectedMonth);
+    const yStart = new Date(`${selectedYear}-01-01T00:00:00.000+05:30`);
+    const yEnd = new Date(`${selectedYear}-12-31T23:59:59.999+05:30`);
+
+    const [
+      monthBookings,
+      monthExpenses,
+      monthSlips,
+      monthWalletRedemptions,
+      activeStaff,
+      fixedExpenses,
+      yearBookings,
+      yearExpenses,
+      yearSlips,
+      yearRedemptions,
+      monthFuelLogs,
+      yearFuelLogs,
+    ] = await Promise.all([
+      Booking.find({
+        createdAt: { $gte: mStart, $lte: mEnd },
+        status: { $not: /^\s*cancelled\s*$/i },
+      })
+        .select("bookingId createdAt pricing totalAmount amountReceived expenses")
+        .lean(),
+      Expense.find({
+        date: { $gte: mStart, $lte: mEnd },
+        approvalStatus: { $nin: ["pending", "rejected"] },
+      })
+        .populate("staffId", "name role designation")
+        .sort({ date: -1, createdAt: -1 })
+        .lean(),
+      SalarySlip.find({ month: selectedMonth }).lean(),
+      WalletRedemption.find({
+        status: { $in: ["paid", "approved"] },
+        createdAt: { $gte: mStart, $lte: mEnd },
+      }).lean(),
+      User.find({ isActive: true })
+        .select("name username role designation salaryDetails")
+        .lean(),
+      FixedExpense.find().sort({ createdAt: 1 }).lean(),
+      Booking.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: yStart, $lte: yEnd },
+            status: { $not: /^\s*cancelled\s*$/i },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: "%Y-%m",
+                date: "$createdAt",
+                timezone: "+05:30",
+              },
+            },
+            revenue: {
+              $sum: { $ifNull: ["$pricing.totalAmount", { $ifNull: ["$totalAmount", 0] }] },
+            },
+            directCosts: {
+              $sum: {
+                $add: [
+                  { $ifNull: ["$expenses.courierCost", 0] },
+                  { $ifNull: ["$expenses.packagingCost", 0] },
+                  { $ifNull: ["$expenses.riderCost", 0] },
+                  { $ifNull: ["$expenses.labourCost", 0] },
+                  { $ifNull: ["$expenses.commissionAmount", 0] },
+                  { $ifNull: ["$expenses.otherCost", 0] },
+                ],
+              },
+            },
+            orders: { $sum: 1 },
+          },
+        },
+      ]),
+      Expense.aggregate([
+        {
+          $match: {
+            date: { $gte: yStart, $lte: yEnd },
+            approvalStatus: { $nin: ["pending", "rejected"] },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              ym: {
+                $dateToString: {
+                  format: "%Y-%m",
+                  date: "$date",
+                  timezone: "+05:30",
+                },
+              },
+              category: "$category",
+            },
+            amount: { $sum: "$amount" },
+          },
+        },
+      ]),
+      SalarySlip.find({ month: { $regex: `^${selectedYear}-` } })
+        .select("month grossEarnings earnings netPay")
+        .lean(),
+      WalletRedemption.aggregate([
+        {
+          $match: {
+            status: { $in: ["paid", "approved"] },
+            createdAt: { $gte: yStart, $lte: yEnd },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: "%Y-%m",
+                date: "$createdAt",
+                timezone: "+05:30",
+              },
+            },
+            amount: { $sum: { $ifNull: ["$rupeeValue", "$pointsRequested"] } },
+          },
+        },
+      ]),
+      RiderFuelLog.find({
+        status: "approved",
+        date: { $gte: mStart, $lte: mEnd },
+      }).lean(),
+      RiderFuelLog.aggregate([
+        {
+          $match: {
+            status: "approved",
+            date: { $gte: yStart, $lte: yEnd },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              ym: {
+                $dateToString: {
+                  format: "%Y-%m",
+                  date: "$date",
+                  timezone: "+05:30",
+                },
+              },
+              riderId: "$riderId",
+            },
+            amount: { $sum: "$fuelAmount" },
+          },
+        },
+      ]),
+    ]);
+
+    // 1. Monthly Booking Revenue & Direct Costs
+    let totalRevenue = 0;
+    let cashCollected = 0;
+    let directShipmentBreakdown = {
+      courierCost: 0,
+      packagingCost: 0,
+      riderCost: 0,
+      labourCost: 0,
+      commissionAmount: 0,
+      otherCost: 0,
+      total: 0,
+    };
+
+    monthBookings.forEach((b) => {
+      const rev = Number(b.pricing?.totalAmount ?? b.totalAmount ?? 0) || 0;
+      totalRevenue += rev;
+      cashCollected += Number(b.amountReceived || 0) || 0;
+      const e = b.expenses || {};
+      const c = Number(e.courierCost || 0);
+      const p = Number(e.packagingCost || 0);
+      const r = Number(e.riderCost || 0);
+      const l = Number(e.labourCost || 0);
+      const cm = Number(e.commissionAmount || 0);
+      const o = Number(e.otherCost || 0);
+      directShipmentBreakdown.courierCost += c;
+      directShipmentBreakdown.packagingCost += p;
+      directShipmentBreakdown.riderCost += r;
+      directShipmentBreakdown.labourCost += l;
+      directShipmentBreakdown.commissionAmount += cm;
+      directShipmentBreakdown.otherCost += o;
+      directShipmentBreakdown.total += c + p + r + l + cm + o;
+    });
+
+    // 2. Auto-fetched Salaries (SalarySlips for month + User Management structure fallback)
+    const salaryBreakup = [];
+    const slipByUserId = new Map();
+    const incentiveLinesFromSlips = [];
+    const fuelLinesFromSlips = [];
+    const ridersWithFuelSlipThisMonth = new Set();
+
+    monthSlips.forEach((slip) => {
+      slipByUserId.set(String(slip.userId), slip);
+      const { orderIncentive: slipIncentive, fuelAllowance: slipFuel } = classifySlipEarnings(slip.earnings);
+      const salaryExclIncentive = Math.max(0, (Number(slip.grossEarnings) || 0) - slipIncentive - slipFuel);
+      salaryBreakup.push({
+        userId: slip.userId,
+        name: slip.employeeName,
+        designation: slip.designation || "Staff",
+        source: "Generated Salary Slip",
+        slipNumber: slip.slipNumber,
+        salaryAmount: Math.round(salaryExclIncentive),
+        incentiveIncluded: Math.round(slipIncentive + slipFuel),
+        deductions: Math.round(Number(slip.totalDeductions) || 0),
+        netPay: Math.round(Number(slip.netPay) || 0),
+        status: slip.status,
+      });
+
+      if (slipIncentive > 0) {
+        incentiveLinesFromSlips.push({
+          personName: slip.employeeName,
+          source: `Payroll (${slip.slipNumber})`,
+          amount: Math.round(slipIncentive),
+          date: slip.payDate || slip.createdAt,
+        });
+      }
+      if (slipFuel > 0) {
+        ridersWithFuelSlipThisMonth.add(String(slip.userId));
+        fuelLinesFromSlips.push({
+          personName: slip.employeeName,
+          source: `Payroll Fuel (${slip.slipNumber})`,
+          amount: Math.round(slipFuel),
+          date: slip.payDate || slip.createdAt,
+        });
+      }
+    });
+
+    // Add active staff who don't have a generated slip yet from User Management salaryDetails
+    activeStaff.forEach((u) => {
+      if (slipByUserId.has(String(u._id))) return;
+      const baseSal = getUserMonthlyBaseSalary(u);
+      if (baseSal > 0) {
+        salaryBreakup.push({
+          userId: u._id,
+          name: u.name || u.username,
+          designation: u.designation || u.role,
+          source: "User Management Structure",
+          salaryAmount: Math.round(baseSal),
+          incentiveIncluded: 0,
+          deductions: 0,
+          netPay: Math.round(baseSal),
+          status: "Pending Slip",
+        });
+      }
+    });
+
+    // 3. Fixed Recurring Monthly Costs (Room Rents & Fixed Bills)
+    const activeFixedForMonth = fixedExpenses.filter(
+      (f) => f.isActive && (!f.effectiveFromMonth || f.effectiveFromMonth <= selectedMonth)
+    );
+
+    const rentBreakup = [];
+    const fixedElectricityItems = [];
+    const fixedOtherItems = [];
+
+    activeFixedForMonth.forEach((fx) => {
+      const amt = Math.round(Number(fx.monthlyAmount) || 0);
+      if (RENT_CATEGORIES.has(fx.category) || String(fx.category).toLowerCase().includes("rent") || fx.roomOrUnit) {
+        rentBreakup.push({
+          id: fx._id,
+          roomOrUnit: fx.roomOrUnit || fx.title,
+          title: fx.title,
+          landlordOrVendor: fx.landlordOrVendor || "Landlord",
+          dueDay: fx.dueDay || 5,
+          amount: amt,
+          source: "Fixed Recurring",
+        });
+      } else if (ELECTRICITY_CATEGORIES.has(fx.category) || String(fx.category).toLowerCase().includes("electric")) {
+        fixedElectricityItems.push({
+          title: fx.title,
+          paidTo: fx.landlordOrVendor || "Utility Provider",
+          amount: amt,
+          date: mStart,
+          source: "Fixed Recurring",
+        });
+      } else {
+        fixedOtherItems.push({
+          title: fx.title,
+          category: fx.category,
+          paidTo: fx.landlordOrVendor || "",
+          amount: amt,
+          date: mStart,
+          source: "Fixed Recurring",
+        });
+      }
+    });
+
+    // 4. Daily Expenses & Approved Staff Claims in Month
+    const fuelByPersonMap = new Map();
+    const incentivesByPersonMap = new Map();
+    const electricityItems = [...fixedElectricityItems];
+    const otherItems = [...fixedOtherItems];
+    const manualSalaryItems = [];
+
+    const addPersonItem = (map, keyName, recipientType, item) => {
+      const cleanName = String(keyName || "Unassigned").trim() || "Unassigned";
+      const mapKey = `${recipientType}:${cleanName.toLowerCase()}`;
+      if (!map.has(mapKey)) {
+        map.set(mapKey, {
+          personName: cleanName,
+          recipientType: recipientType || "other",
+          totalAmount: 0,
+          count: 0,
+          items: [],
+        });
+      }
+      const entry = map.get(mapKey);
+      entry.totalAmount += item.amount;
+      entry.count += 1;
+      entry.items.push(item);
+    };
+
+    monthExpenses.forEach((exp) => {
+      const amt = Math.round(Number(exp.amount) || 0);
+      const personLabel =
+        exp.staffName ||
+        exp.staffId?.name ||
+        exp.paidTo ||
+        (exp.recipientType === "admin" ? `Admin (${exp.createdByName || "Admin"})` : exp.createdByName || "General");
+      const rType = exp.recipientType || (exp.staffId ? "staff" : "other");
+
+      if (SALARY_CATEGORIES.has(exp.category)) {
+        manualSalaryItems.push({
+          _id: exp._id,
+          name: personLabel,
+          designation: exp.title,
+          source: "Manual Expense Entry",
+          salaryAmount: amt,
+          incentiveIncluded: 0,
+          deductions: 0,
+          netPay: amt,
+          status: exp.paymentStatus,
+          date: exp.date,
+        });
+      } else if (RENT_CATEGORIES.has(exp.category)) {
+        rentBreakup.push({
+          id: exp._id,
+          roomOrUnit: exp.roomOrUnit || exp.title,
+          title: exp.title,
+          landlordOrVendor: exp.paidTo || "Landlord",
+          amount: amt,
+          date: exp.date,
+          receiptImage: exp.receiptImage,
+          source: exp.source === "staff_claim" ? "Staff Claim" : "Daily Expense Entry",
+        });
+      } else if (FUEL_TRAVEL_CATEGORIES.has(exp.category)) {
+        addPersonItem(fuelByPersonMap, personLabel, rType, {
+          _id: exp._id,
+          date: exp.date,
+          title: exp.title,
+          category: exp.category,
+          amount: amt,
+          source: exp.source === "staff_claim" ? "Staff Claim (Approved)" : "Daily Entry",
+          receiptImage: exp.receiptImage,
+          notes: exp.notes,
+        });
+      } else if (ELECTRICITY_CATEGORIES.has(exp.category)) {
+        electricityItems.push({
+          _id: exp._id,
+          date: exp.date,
+          title: exp.title,
+          paidTo: personLabel,
+          amount: amt,
+          receiptImage: exp.receiptImage,
+          source: exp.source === "staff_claim" ? "Staff Claim" : "Daily Entry",
+        });
+      } else if (INCENTIVE_CATEGORIES.has(exp.category)) {
+        addPersonItem(incentivesByPersonMap, personLabel, rType, {
+          date: exp.date,
+          title: exp.title,
+          amount: amt,
+          source: "Manual Expense Entry",
+          receiptImage: exp.receiptImage,
+        });
+      } else {
+        otherItems.push({
+          _id: exp._id,
+          date: exp.date,
+          title: exp.title,
+          category: exp.category,
+          paidTo: personLabel,
+          amount: amt,
+          receiptImage: exp.receiptImage,
+          source: exp.source === "staff_claim" ? "Staff Claim (Approved)" : "Daily Entry",
+        });
+      }
+    });
+
+    // Combine EP Wallet Redemptions + Payroll Incentives + Manual Incentive Entries
+    monthWalletRedemptions.forEach((r) => {
+      addPersonItem(incentivesByPersonMap, r.userName || "Staff", "staff", {
+        date: r.processedAt || r.createdAt,
+        title: `EP Wallet Redemption (${r.paymentMethod || "Payout"})`,
+        amount: Math.round(Number(r.rupeeValue || r.pointsRequested) || 0),
+        source: `EP Wallet (${r.status})`,
+      });
+    });
+    incentiveLinesFromSlips.forEach((inc) => {
+      addPersonItem(incentivesByPersonMap, inc.personName, "staff", {
+        date: inc.date,
+        title: inc.source,
+        amount: inc.amount,
+        source: "Payroll Allowance",
+      });
+    });
+    fuelLinesFromSlips.forEach((fl) => {
+      addPersonItem(fuelByPersonMap, fl.personName, "staff", {
+        date: fl.date,
+        title: fl.source,
+        category: "Fuel & Conveyance",
+        amount: fl.amount,
+        source: "Payroll Fuel Allowance",
+      });
+    });
+    (monthFuelLogs || []).forEach((log) => {
+      if (ridersWithFuelSlipThisMonth.has(String(log.riderId))) return;
+      addPersonItem(fuelByPersonMap, log.riderName || "Rider", "staff", {
+        _id: log._id,
+        date: log.date,
+        title: `${log.startKm} → ${log.endKm} km (${log.distanceKm} km @ ₹${log.ratePerKm}/km)`,
+        category: "Fuel & Conveyance",
+        amount: Math.round(Number(log.fuelAmount) || 0),
+        source: "Rider KM Tracker (Approved)",
+        receiptImage: log.odometerPhoto || "",
+        notes: log.routeOrNotes || log.bookingIds || "",
+      });
+    });
+
+    const allSalaryRows = [...salaryBreakup, ...manualSalaryItems];
+    const salariesTotal = allSalaryRows.reduce((s, r) => s + (r.salaryAmount || 0), 0);
+    const rentTotal = rentBreakup.reduce((s, r) => s + (r.amount || 0), 0);
+    const electricityTotal = electricityItems.reduce((s, r) => s + (r.amount || 0), 0);
+
+    const fuelBreakup = Array.from(fuelByPersonMap.values()).sort((a, b) => b.totalAmount - a.totalAmount);
+    const fuelAndTravelTotal = fuelBreakup.reduce((s, r) => s + r.totalAmount, 0);
+
+    const incentivesBreakup = Array.from(incentivesByPersonMap.values()).sort((a, b) => b.totalAmount - a.totalAmount);
+    const incentivesTotal = incentivesBreakup.reduce((s, r) => s + r.totalAmount, 0);
+
+    const otherExpensesTotal = otherItems.reduce((s, r) => s + (r.amount || 0), 0);
+
+    const totalFixedCosts = salariesTotal + rentTotal;
+    const totalVariableExpenses = electricityTotal + fuelAndTravelTotal + incentivesTotal + otherExpensesTotal;
+    const totalAllExpenses = Math.round(directShipmentBreakdown.total + totalFixedCosts + totalVariableExpenses);
+    const roundedRevenue = Math.round(totalRevenue);
+    const grossProfit = roundedRevenue - Math.round(directShipmentBreakdown.total);
+    const netProfit = roundedRevenue - totalAllExpenses;
+    const netMarginPercent = roundedRevenue > 0 ? Number(((netProfit / roundedRevenue) * 100).toFixed(2)) : 0;
+    const grossMarginPercent = roundedRevenue > 0 ? Number(((grossProfit / roundedRevenue) * 100).toFixed(2)) : 0;
+
+    // 5. Build 12-Month Comparison Table for Selected Year
+    const yrBookMap = new Map(yearBookings.map((b) => [b._id, b]));
+    const yrRedMap = new Map(yearRedemptions.map((r) => [r._id, r.amount || 0]));
+
+    const yrExpByMonth = new Map();
+    yearExpenses.forEach((e) => {
+      const ym = e._id.ym;
+      if (!yrExpByMonth.has(ym)) {
+        yrExpByMonth.set(ym, { salaries: 0, rent: 0, electricity: 0, fuel: 0, incentives: 0, other: 0 });
+      }
+      const bucket = yrExpByMonth.get(ym);
+      const amt = Math.round(e.amount || 0);
+      if (SALARY_CATEGORIES.has(e._id.category)) bucket.salaries += amt;
+      else if (RENT_CATEGORIES.has(e._id.category)) bucket.rent += amt;
+      else if (ELECTRICITY_CATEGORIES.has(e._id.category)) bucket.electricity += amt;
+      else if (FUEL_TRAVEL_CATEGORIES.has(e._id.category)) bucket.fuel += amt;
+      else if (INCENTIVE_CATEGORIES.has(e._id.category)) bucket.incentives += amt;
+      else bucket.other += amt;
+    });
+
+    const yrSlipsByMonth = new Map();
+    const yrFuelSlipRidersByMonth = new Map();
+    yearSlips.forEach((sl) => {
+      const { orderIncentive: slipInc, fuelAllowance: slipFuel } = classifySlipEarnings(sl.earnings);
+      const sal = Math.max(0, (Number(sl.grossEarnings) || 0) - slipInc - slipFuel);
+      if (!yrSlipsByMonth.has(sl.month)) {
+        yrSlipsByMonth.set(sl.month, { salary: 0, incentive: 0, fuel: 0 });
+      }
+      yrSlipsByMonth.get(sl.month).salary += Math.round(sal);
+      yrSlipsByMonth.get(sl.month).incentive += Math.round(slipInc);
+      yrSlipsByMonth.get(sl.month).fuel += Math.round(slipFuel);
+      if (slipFuel > 0) {
+        if (!yrFuelSlipRidersByMonth.has(sl.month)) yrFuelSlipRidersByMonth.set(sl.month, new Set());
+        yrFuelSlipRidersByMonth.get(sl.month).add(String(sl.userId));
+      }
+    });
+
+    const yrFuelLogsByMonth = new Map();
+    (yearFuelLogs || []).forEach((row) => {
+      const ym = row._id?.ym;
+      const rId = String(row._id?.riderId || "");
+      if (!ym) return;
+      const coveredSet = yrFuelSlipRidersByMonth.get(ym);
+      if (coveredSet && coveredSet.has(rId)) return;
+      yrFuelLogsByMonth.set(ym, (yrFuelLogsByMonth.get(ym) || 0) + Math.round(Number(row.amount) || 0));
+    });
+
+    const fixedSalaryBaseline = activeStaff.reduce((sum, u) => sum + Math.round(getUserMonthlyBaseSalary(u)), 0);
+    const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+    const monthlyTrend = [];
+    for (let m = 1; m <= 12; m++) {
+      const ym = `${selectedYear}-${String(m).padStart(2, "0")}`;
+      const bk = yrBookMap.get(ym) || { revenue: 0, directCosts: 0, orders: 0 };
+      const expB = yrExpByMonth.get(ym) || { salaries: 0, rent: 0, electricity: 0, fuel: 0, incentives: 0, other: 0 };
+      const slB = yrSlipsByMonth.get(ym);
+
+      const hasActivity =
+        ym <= currentYm &&
+        (bk.revenue > 0 || expB.salaries > 0 || expB.rent > 0 || expB.fuel > 0 || expB.electricity > 0 || expB.other > 0 || Boolean(slB));
+
+      // Fixed recurring counts for active months or selectedMonth
+      const fxRentForYm = activeFixedForMonth
+        .filter((f) => (!f.effectiveFromMonth || f.effectiveFromMonth <= ym) && (RENT_CATEGORIES.has(f.category) || String(f.category).toLowerCase().includes("rent") || f.roomOrUnit))
+        .reduce((s, f) => s + Math.round(Number(f.monthlyAmount) || 0), 0);
+      const fxOtherForYm = activeFixedForMonth
+        .filter((f) => (!f.effectiveFromMonth || f.effectiveFromMonth <= ym) && !(RENT_CATEGORIES.has(f.category) || String(f.category).toLowerCase().includes("rent") || f.roomOrUnit))
+        .reduce((s, f) => s + Math.round(Number(f.monthlyAmount) || 0), 0);
+
+      const mRev = Math.round(bk.revenue || 0);
+      const mDirect = Math.round(bk.directCosts || 0);
+      const mSalaries = (slB ? slB.salary : (hasActivity || ym === selectedMonth ? fixedSalaryBaseline : 0)) + expB.salaries;
+      const mRent = (hasActivity || ym === selectedMonth ? fxRentForYm : 0) + expB.rent;
+      const mFuel = expB.fuel + (slB ? slB.fuel : 0) + (yrFuelLogsByMonth.get(ym) || 0);
+      const mIncentives = (slB ? slB.incentive : 0) + Math.round(yrRedMap.get(ym) || 0) + expB.incentives;
+      const mVariable = expB.electricity + mFuel + mIncentives + expB.other + (hasActivity || ym === selectedMonth ? fxOtherForYm : 0);
+      const mTotalExp = mDirect + mSalaries + mRent + mVariable;
+      const mNetProfit = mRev - mTotalExp;
+      const mNetMargin = mRev > 0 ? Number(((mNetProfit / mRev) * 100).toFixed(2)) : 0;
+
+      monthlyTrend.push({
+        month: ym,
+        label: MONTH_LABELS[m - 1],
+        orders: bk.orders || 0,
+        revenue: mRev,
+        directCosts: mDirect,
+        salaries: mSalaries,
+        rent: mRent,
+        fixedCosts: mSalaries + mRent,
+        electricity: expB.electricity,
+        fuelAndTravel: mFuel,
+        incentives: mIncentives,
+        otherExpenses: expB.other + (hasActivity || ym === selectedMonth ? fxOtherForYm : 0),
+        variableExpenses: mVariable,
+        totalExpenses: mTotalExp,
+        netProfit: mNetProfit,
+        netMarginPercent: mNetMargin,
+      });
+    }
+
+    res.json({
+      success: true,
+      selectedMonth,
+      selectedYear,
+      summary: {
+        totalRevenue: roundedRevenue,
+        cashCollected: Math.round(cashCollected),
+        totalOrders: monthBookings.length,
+        directShipmentCosts: Math.round(directShipmentBreakdown.total),
+        directShipmentBreakdown: {
+          courierCost: Math.round(directShipmentBreakdown.courierCost),
+          packagingCost: Math.round(directShipmentBreakdown.packagingCost),
+          riderCost: Math.round(directShipmentBreakdown.riderCost),
+          labourCost: Math.round(directShipmentBreakdown.labourCost),
+          commissionAmount: Math.round(directShipmentBreakdown.commissionAmount),
+          otherCost: Math.round(directShipmentBreakdown.otherCost),
+        },
+        grossProfit,
+        grossMarginPercent,
+        salariesTotal,
+        rentTotal,
+        totalFixedCosts,
+        electricityTotal,
+        fuelAndTravelTotal,
+        incentivesTotal,
+        otherExpensesTotal,
+        totalVariableExpenses,
+        totalAllExpenses,
+        netProfit,
+        netMarginPercent,
+      },
+      breakups: {
+        salaries: allSalaryRows,
+        rent: rentBreakup,
+        fuelAndTravel: fuelBreakup,
+        incentives: incentivesBreakup,
+        electricity: electricityItems,
+        other: otherItems,
+      },
+      expensesList: monthExpenses,
+      fixedExpenses,
+      monthlyTrend,
+    });
+  } catch (error) {
+    console.error("Expense tracker monthly error:", error);
+    res.status(500).json({ success: false, message: error.message || "Failed to load monthly expense tracker" });
+  }
+});
+
+// ============================================================================
+// FIXED RECURRING EXPENSES (ROOM RENTS, LEASES, FIXED UTILITIES)
+// ============================================================================
+
+router.get("/fixed/list", adminAuth, async (req, res) => {
+  try {
+    const items = await FixedExpense.find().sort({ createdAt: 1 }).lean();
+    res.json({ success: true, fixedExpenses: items });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Failed to load fixed expenses" });
+  }
+});
+
+router.post("/fixed", adminAuth, async (req, res) => {
+  try {
+    const { title, roomOrUnit, category, monthlyAmount, dueDay, landlordOrVendor, effectiveFromMonth, notes } = req.body;
+    if (!title || monthlyAmount === undefined) {
+      return res.status(400).json({ success: false, message: "Title and monthlyAmount are required" });
+    }
+    const item = await FixedExpense.create({
+      title: String(title).trim(),
+      roomOrUnit: String(roomOrUnit || "").trim(),
+      category: String(category || "Monthly Rent").trim(),
+      monthlyAmount: Math.max(0, Number(monthlyAmount) || 0),
+      dueDay: Math.min(31, Math.max(1, Number(dueDay) || 5)),
+      landlordOrVendor: String(landlordOrVendor || "").trim(),
+      effectiveFromMonth: String(effectiveFromMonth || "").trim(),
+      notes: String(notes || "").trim(),
+      createdByName: req.admin?.username || req.user?.name || "Admin",
+    });
+    res.status(201).json({ success: true, message: "Fixed recurring expense added", fixedExpense: item });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message || "Failed to create fixed expense" });
+  }
+});
+
+router.put("/fixed/:id", adminAuth, async (req, res) => {
+  try {
+    const item = await FixedExpense.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
+    if (!item) return res.status(404).json({ success: false, message: "Fixed expense not found" });
+    res.json({ success: true, message: "Fixed expense updated", fixedExpense: item });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Failed to update fixed expense" });
+  }
+});
+
+router.delete("/fixed/:id", adminAuth, async (req, res) => {
+  try {
+    const item = await FixedExpense.findByIdAndDelete(req.params.id);
+    if (!item) return res.status(404).json({ success: false, message: "Fixed expense not found" });
+    res.json({ success: true, message: "Fixed expense removed" });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Failed to delete fixed expense" });
+  }
+});
+
+// ============================================================================
+// STAFF COMPANY EXPENSE CLAIMS (WITH MANDATORY PROOF UPLOAD)
+// ============================================================================
+
+router.post("/staff-claim", authMiddleware, upload.single("receipt"), async (req, res) => {
+  try {
+    const { title, category, amount, date, notes, paymentMode } = req.body;
+    if (!title || !category || amount === undefined) {
+      return res.status(400).json({ success: false, message: "Title, category, and amount are required" });
+    }
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Receipt / Bill proof image is required for staff expense claims" });
+    }
+
+    const numAmount = parseFloat(amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ success: false, message: "Amount must be greater than 0" });
+    }
+
+    const staffId = req.user?._id || null;
+    const staffName = req.user?.name || req.admin?.username || "Staff";
+
+    const claim = new Expense({
+      title: String(title).trim(),
+      category,
+      amount: numAmount,
+      paymentMode: paymentMode || "Cash",
+      paymentStatus: "Pending",
+      date: date ? new Date(date) : new Date(),
+      paidTo: staffName,
+      staffId,
+      staffName,
+      recipientType: "staff",
+      source: "staff_claim",
+      approvalStatus: "pending",
+      reimbursementStatus: "pending",
+      receiptImage: `/uploads/expenses/${req.file.filename}`,
+      notes: String(notes || "").trim(),
+      officeId: req.user?.officeId || null,
+      createdBy: staffId,
+      createdByName: staffName,
+    });
+
+    await claim.save();
+
+    const io = req.app.get("socketio");
+    if (io) {
+      io.emit("new_staff_expense_claim", {
+        claimId: claim._id,
+        expenseId: claim.expenseId,
+        staffName,
+        title: claim.title,
+        category: claim.category,
+        amount: claim.amount,
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      message: "Company expense claim submitted with proof for Admin approval!",
+      claim,
+    });
+  } catch (error) {
+    console.error("Staff claim create error:", error);
+    res.status(500).json({ success: false, message: error.message || "Failed to submit expense claim" });
+  }
+});
+
+router.get("/staff-claim/my", authMiddleware, async (req, res) => {
+  try {
+    const uid = req.user?._id;
+    const claims = await Expense.find({
+      source: "staff_claim",
+      $or: [{ staffId: uid }, { createdBy: uid }],
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ success: true, claims });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Failed to load your expense claims" });
+  }
+});
+
+router.get("/staff-claim/pending-count", authMiddleware, async (req, res) => {
+  try {
+    const count = await Expense.countDocuments({ source: "staff_claim", approvalStatus: "pending" });
+    res.json({ count });
+  } catch (error) {
+    res.status(500).json({ count: 0 });
+  }
+});
+
+router.get("/staff-claim/pending", adminAuth, async (req, res) => {
+  try {
+    const statusFilter = req.query.status || "all";
+    const query = { source: "staff_claim" };
+    if (statusFilter !== "all") {
+      query.approvalStatus = statusFilter;
+    }
+    const claims = await Expense.find(query)
+      .populate("staffId", "name role phone")
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ success: true, claims });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Failed to load staff expense claims" });
+  }
+});
+
+router.put("/staff-claim/:id/review", adminAuth, async (req, res) => {
+  try {
+    const { action, reimbursementStatus, paymentMode, rejectionReason } = req.body;
+    if (!["approve", "reject"].includes(action)) {
+      return res.status(400).json({ success: false, message: "Action must be 'approve' or 'reject'" });
+    }
+
+    const claim = await Expense.findById(req.params.id);
+    if (!claim) return res.status(404).json({ success: false, message: "Expense claim not found" });
+
+    claim.reviewedByName = req.admin?.username || req.user?.name || "Admin";
+    claim.reviewedAt = new Date();
+
+    if (action === "approve") {
+      claim.approvalStatus = "approved";
+      const reimb = reimbursementStatus === "paid" ? "paid" : "pending";
+      claim.reimbursementStatus = reimb;
+      claim.paymentStatus = reimb === "paid" ? "Paid" : "Pending";
+      if (paymentMode) claim.paymentMode = paymentMode;
+      claim.rejectionReason = "";
+    } else {
+      claim.approvalStatus = "rejected";
+      claim.reimbursementStatus = "not_applicable";
+      claim.rejectionReason = String(rejectionReason || "").trim();
+    }
+
+    await claim.save();
+
+    const io = req.app.get("socketio");
+    if (io) {
+      io.emit("staff_expense_updated", { claimId: claim._id, approvalStatus: claim.approvalStatus });
+    }
+
+    res.json({
+      success: true,
+      message: action === "approve" ? "Staff expense approved & included in Expense Tracker!" : "Staff expense claim rejected",
+      claim,
+    });
+  } catch (error) {
+    console.error("Review staff claim error:", error);
+    res.status(500).json({ success: false, message: "Failed to review staff expense claim" });
   }
 });
 

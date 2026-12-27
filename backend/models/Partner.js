@@ -74,6 +74,17 @@ const partnerSchema = new mongoose.Schema({
     landmark: {
         type: String,
     },
+    mouSigned: {
+        type: Boolean,
+        default: false,
+    },
+    mouSignedDate: {
+        type: Date,
+    },
+    mouNotes: {
+        type: String,
+        default: "",
+    },
     createdAt: {
         type: Date,
         default: Date.now,

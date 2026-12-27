@@ -5,6 +5,9 @@ const expenseCategories = [
   "Monthly Rent",
   "Electricity & Utilities",
   "Salaries & Staff",
+  "Incentives",
+  "Travel Allowances",
+  "Fuel & Conveyance",
   "Food & Refreshments",
   "Courier Carrier Freight",
   "Packaging Material",
@@ -57,6 +60,56 @@ const expenseSchema = new mongoose.Schema(
       required: true
     },
     paidTo: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    staffId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true
+    },
+    staffName: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    recipientType: {
+      type: String,
+      enum: ["staff", "admin", "vendor", "other"],
+      default: "other"
+    },
+    roomOrUnit: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    source: {
+      type: String,
+      enum: ["admin_entry", "staff_claim", "fixed_recurring"],
+      default: "admin_entry"
+    },
+    approvalStatus: {
+      type: String,
+      enum: ["approved", "pending", "rejected"],
+      default: "approved",
+      index: true
+    },
+    reimbursementStatus: {
+      type: String,
+      enum: ["not_applicable", "pending", "paid"],
+      default: "not_applicable"
+    },
+    reviewedByName: {
+      type: String,
+      default: ""
+    },
+    reviewedAt: {
+      type: Date,
+      default: null
+    },
+    rejectionReason: {
       type: String,
       trim: true,
       default: ""

@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import axios from "axios"
 import toast from "react-hot-toast"
-import { Search, Filter, Eye, FileText, Calendar, XCircle, X, Tag, RotateCcw, FileDown, CheckCircle2, UserPlus, Trash2, Plus, ArrowRight, IndianRupee, Clock, Wallet, Truck, AlertTriangle, AlertCircle } from "lucide-react"
+import { Search, Filter, Eye, FileText, Calendar, XCircle, X, Tag, RotateCcw, FileDown, CheckCircle2, UserPlus, Trash2, Plus, Clock, Wallet, Truck, AlertTriangle, AlertCircle } from "lucide-react"
 import * as XLSX from "xlsx"
 import { useAuth } from "../contexts/AuthContext"
 
@@ -436,22 +436,35 @@ const Bookings = () => {
         headers: { Authorization: `Bearer ${token}` }
       })
 
-      const data = response.data.map(b => ({
-        "Booking ID": b.bookingId,
-        "Date": b.isVendorBooking && b.pickupDate ? new Date(b.pickupDate).toLocaleDateString() : new Date(b.createdAt).toLocaleDateString(),
-        "Service": b.serviceType,
-        "Status": b.status,
-        "Sender": b.senderDetails?.name,
-        "Sender Phone": b.senderDetails?.phone,
-        "Receiver": b.receiverDetails?.name,
-        "Receiver Phone": b.receiverDetails?.phone,
-        "Pincode": b.receiverDetails?.pincode,
-        "Weight": b.packageDetails?.weight || b.weight,
-        "Amount (₹)": b.pricing?.totalAmount,
-        "Payment": b.paymentStatus,
-        "Vendor": b.vendorName || "Not Assigned",
-        "Vendor Tracking ID": b.vendorTrackingId || "N/A"
-      }))
+      const PARTNER_CUTOVER = new Date("2026-12-16T00:00:00.000Z")
+      const data = response.data.map(b => {
+        const isPartnerOrder = Boolean(
+          b.isVendorBooking ||
+          b.partnerId ||
+          (b.vendorId && String(b.vendorId).toUpperCase().startsWith("PAT"))
+        )
+        const usePartnerSettlement = isPartnerOrder && b.createdAt && new Date(b.createdAt) >= PARTNER_CUTOVER
+        const effectivePay = usePartnerSettlement
+          ? (b.vendorPaymentStatus || "Pending")
+          : (b.paymentStatus || "pending")
+        return {
+          "Booking ID": b.bookingId,
+          "Date": b.isVendorBooking && b.pickupDate ? new Date(b.pickupDate).toLocaleDateString() : new Date(b.createdAt).toLocaleDateString(),
+          "Service": b.serviceType,
+          "Status": b.status,
+          "Sender": b.senderDetails?.name,
+          "Sender Phone": b.senderDetails?.phone,
+          "Receiver": b.receiverDetails?.name,
+          "Receiver Phone": b.receiverDetails?.phone,
+          "Pincode": b.receiverDetails?.pincode,
+          "Weight": b.packageDetails?.weight || b.weight,
+          "Amount (₹)": b.pricing?.totalAmount,
+          "Payment": effectivePay,
+          "Customer Payment": `${b.paymentMethod || "COD"} (${b.paymentStatus || "pending"})`,
+          "Vendor": b.vendorName || "Not Assigned",
+          "Vendor Tracking ID": b.vendorTrackingId || "N/A"
+        }
+      })
 
       const ws = XLSX.utils.json_to_sheet(data)
       const wb = XLSX.utils.book_new()
@@ -1613,19 +1626,52 @@ const Bookings = () => {
                         {booking.packageDetails?.chargeableWeight || booking.packageDetails?.weight || booking.weight || 0} {booking.packageDetails?.chargeableWeightUnit || booking.packageDetails?.weightUnit || booking.weightUnit || 'kg'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex flex-col gap-1">
-                          <span className={`inline-flex px-2 py-1 text-[10px] font-bold rounded-full w-max uppercase ${booking.paymentStatus === 'paid' ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400' : booking.paymentStatus === 'partial' ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400' : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-400'}`}>
-                            {booking.paymentStatus || 'pending'}
-                          </span>
-                          {booking.paymentStatus === 'partial' && booking.amountReceived > 0 && (
-                            <span className="text-[10px] font-bold text-gray-500">₹{booking.amountReceived} Recv</span>
-                          )}
-                          {booking.paymentProof && (
-                            <a href={`${import.meta.env.VITE_API_URL}${booking.paymentProof}`} target="_blank" rel="noopener noreferrer" className="text-[10px] text-blue-500 hover:underline flex items-center gap-1">
-                              View Proof
-                            </a>
-                          )}
-                        </div>
+                        {(() => {
+                          const isPartnerOrder = Boolean(
+                            booking.isVendorBooking ||
+                            booking.partnerId ||
+                            (booking.vendorId && String(booking.vendorId).toUpperCase().startsWith('PAT'))
+                          );
+                          const isPostCutoverPartner =
+                            isPartnerOrder &&
+                            booking.createdAt &&
+                            new Date(booking.createdAt) >= new Date("2026-12-16T00:00:00.000Z");
+
+                          const effectiveStatus = isPostCutoverPartner
+                            ? (
+                                booking.vendorPaymentStatus === 'Paid'
+                                  ? 'paid'
+                                  : booking.vendorPaymentStatus === 'Partially Paid'
+                                    ? 'partial'
+                                    : 'pending'
+                              )
+                            : (booking.paymentStatus || 'pending');
+
+                          return (
+                            <div className="flex flex-col gap-1">
+                              <span className={`inline-flex px-2 py-1 text-[10px] font-bold rounded-full w-max uppercase ${effectiveStatus === 'paid' ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400' : effectiveStatus === 'partial' ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400' : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-400'}`}>
+                                {isPostCutoverPartner ? (booking.vendorPaymentStatus || 'Pending') : (booking.paymentStatus || 'pending')}
+                              </span>
+                              {!isPostCutoverPartner && effectiveStatus === 'partial' && booking.amountReceived > 0 && (
+                                <span className="text-[10px] font-bold text-gray-500">₹{booking.amountReceived} Recv</span>
+                              )}
+                              {isPostCutoverPartner && booking.vendorPaidAmount > 0 && effectiveStatus === 'partial' && (
+                                <span className="text-[10px] font-bold text-gray-500">₹{booking.vendorPaidAmount} Partner Recv</span>
+                              )}
+                              {isPostCutoverPartner && (
+                                <span className="text-[10px] text-gray-400 dark:text-gray-500 font-medium">
+                                  Cust: {booking.paymentMethod || 'COD'} ({booking.paymentStatus || 'pending'})
+                                  {Number(booking.customerAmount || booking.codAmount || 0) > 0 ? ` · ₹${booking.customerAmount || booking.codAmount}` : ''}
+                                </span>
+                              )}
+                              {booking.paymentProof && (
+                                <a href={`${import.meta.env.VITE_API_URL}${booking.paymentProof}`} target="_blank" rel="noopener noreferrer" className="text-[10px] text-blue-500 hover:underline flex items-center gap-1">
+                                  View Proof
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       {/* Corporate Partner (B2B Client) Cell */}
                       <td className="px-6 py-4 whitespace-nowrap">

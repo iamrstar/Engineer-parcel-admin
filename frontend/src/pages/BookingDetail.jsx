@@ -1,10 +1,10 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
-import { useParams, useNavigate, Link } from "react-router-dom"
+import { useParams, useNavigate, useLocation, Link } from "react-router-dom"
 import axios from "axios"
 import toast from "react-hot-toast"
-import { Package, Truck, MapPin, Calendar, Clock, User, Phone, Mail, ChevronRight, Edit2, Save, Trash2, ArrowLeft, ArrowRight, CreditCard, XCircle, Tag, Printer, Bike, RefreshCw, CheckCircle2, Lock, AlertTriangle, AlertCircle, Wallet, TrendingUp, TrendingDown, DollarSign, Sparkles } from "lucide-react"
+import { Package, Truck, MapPin, Calendar, Clock, User, Phone, Mail, Edit2, Save, ArrowLeft, ArrowRight, CreditCard, XCircle, Tag, Bike, RefreshCw, CheckCircle2, Lock, AlertTriangle, AlertCircle, Wallet, TrendingUp, TrendingDown } from "lucide-react"
 import { useAuth } from "../contexts/AuthContext"
 import { getVerificationAttention, getTimeAgo } from "./Bookings"
 
@@ -13,6 +13,7 @@ import { getVerificationAttention, getTimeAgo } from "./Bookings"
 const BookingDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { user } = useAuth()
   const isAdmin = user && (!user.role || user.role.toLowerCase() === 'admin' || user.role.toLowerCase() === 'main_admin' || user.role.toLowerCase() === 'office_admin');
 
@@ -53,6 +54,38 @@ const BookingDetail = () => {
     notes: ""
   })
   const [savingCost, setSavingCost] = useState(false)
+  const [savingPenalty, setSavingPenalty] = useState(false)
+  const [penaltyReasonInput, setPenaltyReasonInput] = useState("")
+  const [showPenaltyForm, setShowPenaltyForm] = useState(false)
+
+  const handleTogglePackingPenalty = async (enablePenalty) => {
+    try {
+      setSavingPenalty(true)
+      const token = localStorage.getItem("adminToken") || localStorage.getItem("token")
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/bookings/${booking._id}/packing-penalty`,
+        {
+          packingPenalty: enablePenalty,
+          packingPenaltyReason: enablePenalty ? (penaltyReasonInput.trim() || "Poor packing / Weight dispute penalty") : ""
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      )
+      if (res.data?.success) {
+        toast.success(res.data.message)
+        setBooking(prev => ({
+          ...prev,
+          packingPenalty: res.data.booking.packingPenalty,
+          packingPenaltyReason: res.data.booking.packingPenaltyReason
+        }))
+        setShowPenaltyForm(false)
+        setPenaltyReasonInput("")
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update packing penalty")
+    } finally {
+      setSavingPenalty(false)
+    }
+  }
 
   const handleOpenCostModal = () => {
     const savedMode = booking?.expenses?.taxCalculationMode || "with_gst"
@@ -730,7 +763,8 @@ const BookingDetail = () => {
       <div className="mb-6 sm:mb-8">
         <div className="flex items-start sm:items-center gap-3 sm:gap-4 mb-4">
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => (location.state?.from ? navigate(location.state.from) : navigate(-1))}
+            title="Go Back"
             className="p-2 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:text-white shrink-0"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -973,6 +1007,11 @@ const BookingDetail = () => {
           <div className="flex flex-wrap items-center gap-2">
             <User className="h-5 w-5 text-blue-500 mr-1" />
             <h3 className="text-base sm:text-lg font-medium text-gray-900 dark:text-white">Internal Roles (Performance Tracking)</h3>
+            {(booking.isVendorBooking || booking.partnerId || booking.vendorId) && (
+              <span className="px-2.5 py-0.5 bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 text-xs font-bold rounded-md border border-rose-200 dark:border-rose-500/30">
+                Partner Order · Not Eligible for Incentive
+              </span>
+            )}
             {isCreator && (
               <span className="px-2 py-0.5 bg-green-50 text-green-700 text-xs font-bold rounded-md border border-green-200">
                 Created by You
@@ -1176,6 +1215,64 @@ const BookingDetail = () => {
             )}
           </div>
         </div>
+
+        {/* Admin Packing / Weight Penalty Control */}
+        {isAdmin && (
+          <div className="mt-4 pt-3 border-t border-gray-100 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
+            {booking.packingPenalty ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-md bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 font-semibold">
+                  Packing/Weight Penalty Active · Dispatch EP Points Forfeited
+                  {booking.packingPenaltyReason ? ` (${booking.packingPenaltyReason})` : ""}
+                </span>
+                <button
+                  type="button"
+                  disabled={savingPenalty}
+                  onClick={() => handleTogglePackingPenalty(false)}
+                  className="px-2.5 py-1 rounded-md bg-gray-100 hover:bg-gray-200 dark:bg-white/10 text-gray-700 dark:text-gray-200 font-semibold disabled:opacity-50"
+                >
+                  {savingPenalty ? "Updating..." : "Clear Penalty"}
+                </button>
+              </div>
+            ) : showPenaltyForm ? (
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <input
+                  type="text"
+                  placeholder="Reason (e.g. Overweight / Box damaged)"
+                  value={penaltyReasonInput}
+                  onChange={(e) => setPenaltyReasonInput(e.target.value)}
+                  className="px-3 py-1 text-xs border border-rose-300 rounded-lg dark:bg-[#1A1A1A] dark:text-white min-w-[240px]"
+                />
+                <button
+                  type="button"
+                  disabled={savingPenalty}
+                  onClick={() => handleTogglePackingPenalty(true)}
+                  className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold disabled:opacity-50"
+                >
+                  {savingPenalty ? "Applying..." : "Confirm Forfeit Dispatch Pts"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPenaltyForm(false)}
+                  className="px-2.5 py-1 bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 rounded-lg text-xs"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between w-full text-xs text-gray-500 dark:text-gray-400">
+                <span>Packing &amp; Weight Compliance: Eligible (No penalty)</span>
+                <button
+                  type="button"
+                  onClick={() => setShowPenaltyForm(true)}
+                  className="px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20 font-semibold"
+                >
+                  Flag Packing/Weight Penalty
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         
         {isAdmin && booking?.roleChangesHistory?.length > 0 && (
           <div className="mt-6 border-t border-gray-200 dark:border-white/10 pt-4">
@@ -2152,82 +2249,219 @@ const BookingDetail = () => {
         </div>
 
 
-        {/* Pricing Details */}
-        <div className="bg-white dark:bg-[#1A1A1A] rounded-lg shadow p-4 sm:p-6">
-          <div className="flex items-center mb-4">
-            <CreditCard className="h-5 w-5 text-primary-500 mr-2" />
-            <h3 className="text-base sm:text-lg font-medium text-gray-900 dark:text-white">Pricing & Payment</h3>
-          </div>
-          <div className="space-y-3 sm:space-y-4">
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Base Price</label>
-                {editMode ? (
-                  <input
-                    type="number"
-                    value={booking.pricing?.basePrice || 0}
-                    onChange={(e) => handleInputChange("basePrice", Number(e.target.value), "pricing")}
-                    className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  />
-                ) : (
-                  <p className="text-sm sm:text-base text-gray-900 dark:text-white">₹{booking.pricing?.basePrice || 0}</p>
-                )}
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Packaging</label>
-                {editMode ? (
-                  <input
-                    type="number"
-                    value={booking.pricing?.packagingCharge || 0}
-                    onChange={(e) => handleInputChange("packagingCharge", Number(e.target.value), "pricing")}
-                    className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  />
-                ) : (
-                  <p className="text-sm sm:text-base text-gray-900 dark:text-white">₹{booking.pricing?.packagingCharge || 0}</p>
-                )}
-              </div>
-            </div>
+        {/* Pricing & Payment Details */}
+        {(() => {
+          const isPartnerOrder = Boolean(booking.isVendorBooking || booking.partnerId || booking.vendorId);
+          const effectiveTotal = Number(booking.pricing?.totalAmount) > 0
+            ? Number(booking.pricing.totalAmount)
+            : (() => {
+                const base = Number(booking.pricing?.basePrice) || 0;
+                if (base > 0) {
+                  const tax = Number(booking.pricing?.tax) || 0;
+                  const pkg = Number(booking.pricing?.packagingCharge) || 0;
+                  const disc = Number(booking.pricing?.discount || booking.couponDiscount) || 0;
+                  return Math.round((base + tax + pkg - disc) * 100) / 100;
+                }
+                return 0;
+              })();
+          const displayBasePrice = (
+            isPartnerOrder &&
+            !Number(booking.pricing?.basePrice) &&
+            !Number(booking.pricing?.tax) &&
+            !Number(booking.pricing?.packagingCharge) &&
+            effectiveTotal > 0
+          ) ? effectiveTotal : (booking.pricing?.basePrice || 0);
+          const customerOrderAmt = Number(booking.customerAmount || booking.codAmount || 0);
+          const vendorPaidAmt = Number(booking.vendorPaidAmount || 0);
+          const vendorDueAmt = Math.max(0, Math.round((effectiveTotal - vendorPaidAmt) * 100) / 100);
+          const vendorStatus = booking.vendorPaymentStatus || "Pending";
 
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">GST (18%)</label>
-                {editMode ? (
-                  <input
-                    type="number"
-                    value={booking.pricing?.tax || 0}
-                    onChange={(e) => handleInputChange("tax", Number(e.target.value), "pricing")}
-                    className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  />
-                ) : (
-                  <p className="text-sm sm:text-base text-gray-900 dark:text-white">₹{booking.pricing?.tax || 0}</p>
-                )}
+          return (
+        <div className="bg-white dark:bg-[#1A1A1A] rounded-lg shadow p-4 sm:p-6">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex items-center">
+              <CreditCard className="h-5 w-5 text-primary-500 mr-2" />
+              <h3 className="text-base sm:text-lg font-medium text-gray-900 dark:text-white">Pricing & Payment</h3>
+            </div>
+            {isPartnerOrder && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30">
+                Two-Sided Payment (Customer + Partner)
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            {/* SIDE 1: Partner / Booking Rate Breakdown */}
+            <div className={isPartnerOrder ? "p-3.5 rounded-xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 space-y-3" : "space-y-3 sm:space-y-4"}>
+              {isPartnerOrder && (
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Partner Billing (Partner &rarr; Engineer's Parcel)
+                  </span>
+                  <span className={`inline-flex px-2 py-0.5 text-[11px] font-bold rounded-full ${
+                    vendorStatus === "Paid"
+                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300"
+                      : vendorStatus === "Partially Paid"
+                      ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+                      : "bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300"
+                  }`}>
+                    Partner: {vendorStatus}
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Base Price</label>
+                  {editMode ? (
+                    <input
+                      type="number"
+                      value={displayBasePrice}
+                      onChange={(e) => handleInputChange("basePrice", Number(e.target.value), "pricing")}
+                      className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    />
+                  ) : (
+                    <p className="text-sm sm:text-base text-gray-900 dark:text-white">₹{displayBasePrice}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Packaging</label>
+                  {editMode ? (
+                    <input
+                      type="number"
+                      value={booking.pricing?.packagingCharge || 0}
+                      onChange={(e) => handleInputChange("packagingCharge", Number(e.target.value), "pricing")}
+                      className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    />
+                  ) : (
+                    <p className="text-sm sm:text-base text-gray-900 dark:text-white">₹{booking.pricing?.packagingCharge || 0}</p>
+                  )}
+                </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Total Amount</label>
-                {editMode ? (
-                  <input
-                    type="number"
-                    value={booking.pricing?.totalAmount || 0}
-                    onChange={(e) => handleInputChange("totalAmount", Number(e.target.value), "pricing")}
-                    className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 font-semibold"
-                  />
-                ) : (
-                  <p className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">
-                    ₹{(() => {
-                      const cur = Number(booking.pricing?.totalAmount);
-                      if (cur > 0) return cur;
-                      const base = Number(booking.pricing?.basePrice) || 0;
-                      if (base > 0) {
-                        const tax = Number(booking.pricing?.tax) || 0;
-                        const pkg = Number(booking.pricing?.packagingCharge) || 0;
-                        const disc = Number(booking.pricing?.discount || booking.couponDiscount) || 0;
-                        return Math.round((base + tax + pkg - disc) * 100) / 100;
-                      }
-                      return 0;
-                    })()}
-                  </p>
-                )}
+
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">GST (18%)</label>
+                  {editMode ? (
+                    <input
+                      type="number"
+                      value={booking.pricing?.tax || 0}
+                      onChange={(e) => handleInputChange("tax", Number(e.target.value), "pricing")}
+                      className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
+                    />
+                  ) : (
+                    <p className="text-sm sm:text-base text-gray-900 dark:text-white">₹{booking.pricing?.tax || 0}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    {isPartnerOrder ? "Total Partner Charge" : "Total Amount"}
+                  </label>
+                  {editMode ? (
+                    <input
+                      type="number"
+                      value={booking.pricing?.totalAmount || 0}
+                      onChange={(e) => handleInputChange("totalAmount", Number(e.target.value), "pricing")}
+                      className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 font-semibold"
+                    />
+                  ) : (
+                    <p className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">₹{effectiveTotal}</p>
+                  )}
+                </div>
               </div>
+
+              {/* Partner-to-EP Settlement Fields (for Partner Bookings) */}
+              {isPartnerOrder && (
+                <div className="pt-3 border-t border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1">Partner Payment Status</label>
+                    {editMode ? (
+                      <select
+                        value={vendorStatus}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value;
+                          setBooking(prev => ({
+                            ...prev,
+                            vendorPaymentStatus: nextStatus,
+                            vendorPaidAmount: nextStatus === "Paid" && !Number(prev.vendorPaidAmount) ? effectiveTotal : (nextStatus === "Pending" ? 0 : prev.vendorPaidAmount)
+                          }));
+                        }}
+                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                      >
+                        <option value="Pending">Pending</option>
+                        <option value="Partially Paid">Partially Paid</option>
+                        <option value="Paid">Paid</option>
+                      </select>
+                    ) : (
+                      <p className="text-sm font-bold text-gray-900 dark:text-white">{vendorStatus}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1">
+                      Partner Paid Amount {(!editMode && vendorDueAmt > 0) ? `(Due: ₹${vendorDueAmt})` : ""}
+                    </label>
+                    {editMode ? (
+                      <input
+                        type="number"
+                        min={0}
+                        value={vendorPaidAmt}
+                        onChange={(e) => {
+                          const paid = Number(e.target.value) || 0;
+                          const due = effectiveTotal - paid;
+                          const nextStatus = effectiveTotal > 0 && due <= 0 ? "Paid" : (paid > 0 ? "Partially Paid" : "Pending");
+                          setBooking(prev => ({
+                            ...prev,
+                            vendorPaidAmount: paid,
+                            vendorPaymentStatus: nextStatus
+                          }));
+                        }}
+                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                      />
+                    ) : (
+                      <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                        ₹{vendorPaidAmt} {vendorDueAmt > 0 && <span className="text-xs text-rose-600 dark:text-rose-400 font-semibold">(Due ₹{vendorDueAmt})</span>}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1">Partner Payment Mode</label>
+                    {editMode ? (
+                      <select
+                        value={booking.vendorPaymentMethod || ""}
+                        onChange={(e) => handleInputChange("vendorPaymentMethod", e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                      >
+                        <option value="">Not Set</option>
+                        <option value="UPI">UPI</option>
+                        <option value="Bank Transfer">Bank Transfer</option>
+                        <option value="NEFT/RTGS">NEFT / RTGS</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Cheque">Cheque</option>
+                      </select>
+                    ) : (
+                      <p className="text-sm text-gray-800 dark:text-gray-200">{booking.vendorPaymentMethod || "—"}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1">Partner Payment Date</label>
+                    {editMode ? (
+                      <input
+                        type="date"
+                        value={booking.vendorPaymentDate ? new Date(booking.vendorPaymentDate).toISOString().split('T')[0] : ""}
+                        onChange={(e) => handleInputChange("vendorPaymentDate", e.target.value || null)}
+                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                      />
+                    ) : (
+                      <p className="text-sm text-gray-800 dark:text-gray-200">
+                        {booking.vendorPaymentDate ? new Date(booking.vendorPaymentDate).toLocaleDateString() : "—"}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {(booking.couponCode || booking.pricing?.discount > 0 || editMode) && (
@@ -2282,47 +2516,118 @@ const BookingDetail = () => {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Payment Status</label>
-                {editMode ? (
-                  <select
-                    value={booking.paymentStatus}
-                    onChange={(e) => handleInputChange("paymentStatus", e.target.value)}
-                    className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  >
-                    <option value="pending">Pending</option>
-                    <option value="paid">Paid</option>
-                    <option value="failed">Failed</option>
-                    <option value="refunded">Refunded</option>
-                  </select>
-                ) : (
-                  <span
-                    className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${booking.paymentStatus === "paid"
-                      ? "bg-green-100 text-green-800"
-                      : booking.paymentStatus === "failed"
-                        ? "bg-red-100 text-red-800"
-                        : "bg-yellow-100 text-yellow-800"
-                      }`}
-                  >
-                    {booking.paymentStatus}
+            {/* SIDE 2: Customer-End Payment (Manipulatable via Partner API & Admin) */}
+            <div className={isPartnerOrder ? "p-3.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-500/20 space-y-3" : "space-y-3"}>
+              {isPartnerOrder && (
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-blue-800 dark:text-blue-300">
+                    Customer End Payment (Customer &harr; Partner / COD)
                   </span>
-                )}
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Payment Method</label>
-                {editMode ? (
-                  <select
-                    value={booking.paymentMethod}
-                    onChange={(e) => handleInputChange("paymentMethod", e.target.value)}
-                    className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  >
-                    <option value="COD">Cash on Delivery</option>
-                    <option value="online">Online</option>
-                  </select>
-                ) : (
-                  <p className="text-sm sm:text-base text-gray-900 dark:text-white">{booking.paymentMethod}</p>
-                )}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white dark:bg-[#111111] text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30">
+                    Synced with Partner API
+                  </span>
+                </div>
+              )}
+
+              {isPartnerOrder && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                      Customer Order / COD Amount
+                    </label>
+                    {editMode ? (
+                      <input
+                        type="number"
+                        min={0}
+                        value={customerOrderAmt}
+                        onChange={(e) => {
+                          const amt = Number(e.target.value) || 0;
+                          setBooking(prev => ({
+                            ...prev,
+                            customerAmount: amt,
+                            codAmount: prev.paymentMethod === "COD" ? amt : prev.codAmount
+                          }));
+                        }}
+                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                      />
+                    ) : (
+                      <p className="text-sm font-bold text-gray-900 dark:text-white">
+                        ₹{customerOrderAmt}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                      Customer Amount Received
+                    </label>
+                    {editMode ? (
+                      <input
+                        type="number"
+                        min={0}
+                        value={booking.amountReceived || 0}
+                        onChange={(e) => handleInputChange("amountReceived", Number(e.target.value) || 0)}
+                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                      />
+                    ) : (
+                      <p className="text-sm font-bold text-gray-900 dark:text-white">
+                        ₹{booking.amountReceived || 0}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    {isPartnerOrder ? "Customer Payment Status" : "Payment Status"}
+                  </label>
+                  {editMode ? (
+                    <select
+                      value={booking.paymentStatus || "pending"}
+                      onChange={(e) => handleInputChange("paymentStatus", e.target.value)}
+                      className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="paid">Paid</option>
+                      <option value="partial">Partial</option>
+                      <option value="failed">Failed</option>
+                      <option value="refunded">Refunded</option>
+                    </select>
+                  ) : (
+                    <span
+                      className={`inline-flex px-2.5 py-1 text-xs font-semibold rounded-full capitalize ${booking.paymentStatus === "paid"
+                        ? "bg-green-100 text-green-800"
+                        : booking.paymentStatus === "partial"
+                          ? "bg-blue-100 text-blue-800"
+                        : booking.paymentStatus === "failed"
+                          ? "bg-red-100 text-red-800"
+                          : "bg-yellow-100 text-yellow-800"
+                        }`}
+                    >
+                      {booking.paymentStatus || "pending"}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    {isPartnerOrder ? "Customer Payment Method" : "Payment Method"}
+                  </label>
+                  {editMode ? (
+                    <select
+                      value={booking.paymentMethod || "COD"}
+                      onChange={(e) => handleInputChange("paymentMethod", e.target.value)}
+                      className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 dark:border-white/10 rounded-lg focus:ring-2 focus:ring-primary-500 bg-white dark:bg-[#111111]"
+                    >
+                      <option value="COD">Cash on Delivery (COD)</option>
+                      <option value="online">Online / Prepaid</option>
+                    </select>
+                  ) : (
+                    <p className="text-sm sm:text-base font-medium text-gray-900 dark:text-white">
+                      {booking.paymentMethod === "online" || booking.paymentMethod === "Online" ? "Online / Prepaid" : (booking.paymentMethod || "COD")}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -2349,39 +2654,25 @@ const BookingDetail = () => {
                     </button>
                   </div>
                 ) : (
-                  (() => {
-                    const effectiveTotal = Number(booking.pricing?.totalAmount) > 0 
-                      ? Number(booking.pricing.totalAmount) 
-                      : (() => {
-                          const base = Number(booking.pricing?.basePrice) || 0;
-                          if (base > 0) {
-                            const tax = Number(booking.pricing?.tax) || 0;
-                            const pkg = Number(booking.pricing?.packagingCharge) || 0;
-                            const disc = Number(booking.pricing?.discount || booking.couponDiscount) || 0;
-                            return Math.round((base + tax + pkg - disc) * 100) / 100;
-                          }
-                          return 0;
-                        })();
-                    return (
-                      <>
-                        <button
-                          onClick={handleSendPaymentLink}
-                          disabled={sendingLink || effectiveTotal <= 0}
-                          className="w-full px-4 py-3 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {sendingLink ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
-                          GENERATE & SEND PAYMENT LINK
-                        </button>
-                        {effectiveTotal <= 0 && (
-                          <p className="text-[10px] text-red-500 mt-1 font-medium italic">* Amount must be greater than 0 to generate a link</p>
-                        )}
-                      </>
-                    );
-                  })()
+                  <>
+                    <button
+                      onClick={handleSendPaymentLink}
+                      disabled={sendingLink || effectiveTotal <= 0}
+                      className="w-full px-4 py-3 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {sendingLink ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
+                      GENERATE & SEND PAYMENT LINK
+                    </button>
+                    {effectiveTotal <= 0 && (
+                      <p className="text-[10px] text-red-500 mt-1 font-medium italic">* Amount must be greater than 0 to generate a link</p>
+                    )}
+                  </>
                 )}
             </div>
           </div>
         </div>
+          );
+        })()}
 
         {/* 💰 Shipment Cost & Profit Margin Card */}
         <div className="bg-white dark:bg-[#1A1A1A] rounded-lg shadow p-4 sm:p-6 mt-4 sm:mt-6 border-l-4 border-emerald-500">

@@ -21,14 +21,10 @@ import {
     ClipboardList,
     IndianRupee,
     Building,
-    Calendar,
     Plus,
     Trash,
     Download,
     Send,
-    FileText,
-    CheckCircle2,
-    AlertCircle,
     Receipt,
     Wallet,
     Briefcase,
@@ -41,7 +37,10 @@ import {
     Globe,
     Building2,
     MapPin,
-    Sparkles
+    Sparkles,
+    Bike,
+    Car,
+    Fuel,
 } from "lucide-react"
 
 // Months list
@@ -152,6 +151,8 @@ const UserManagement = ({ defaultTab }) => {
         department: "Operations",
         joiningDate: "",
         locationAccessMode: "offices_only", // "offices_only" | "pan_india" | "global"
+        vehicleType: "", // "" | "two_wheeler" | "four_wheeler"
+        fuelRatePerKm: 0,
         salaryDetails: {
             basicSalary: 0,
             hra: 0,
@@ -307,6 +308,8 @@ const UserManagement = ({ defaultTab }) => {
                 department: user.department || "Operations",
                 joiningDate: user.joiningDate ? user.joiningDate.slice(0, 10) : "",
                 locationAccessMode: user.locationAccessMode || "offices_only",
+                vehicleType: user.vehicleType || "",
+                fuelRatePerKm: Number(user.fuelRatePerKm) || 0,
                 salaryDetails: {
                     basicSalary: user.salaryDetails?.basicSalary || 0,
                     hra: user.salaryDetails?.hra || 0,
@@ -340,6 +343,8 @@ const UserManagement = ({ defaultTab }) => {
                 department: "Operations",
                 joiningDate: new Date().toISOString().slice(0, 10),
                 locationAccessMode: "offices_only",
+                vehicleType: "",
+                fuelRatePerKm: 0,
                 salaryDetails: {
                     basicSalary: 0,
                     hra: 0,
@@ -378,7 +383,10 @@ const UserManagement = ({ defaultTab }) => {
 
             const method = editingUser ? "put" : "post"
 
-            const submissionData = { ...formData }
+            const submissionData = {
+                ...formData,
+                fuelRatePerKm: Math.max(0, Number(formData.fuelRatePerKm) || 0),
+            }
             if (editingUser && !submissionData.password) {
                 delete submissionData.password
             }
@@ -530,30 +538,72 @@ const UserManagement = ({ defaultTab }) => {
             })
 
             if (res.data?.success) {
-                const { totalIncentive, orderCount, startDate, endDate } = res.data
+                const {
+                    totalIncentive,
+                    orderCount,
+                    startDate,
+                    endDate,
+                    riderFuelIncentive = 0,
+                    riderFuelKm = 0,
+                    riderFuelLogsCount = 0,
+                    riderFuelPendingKm = 0,
+                    riderFuelPendingAmount = 0,
+                    vehicleType = "",
+                    fuelRatePerKm = 0,
+                } = res.data
                 setIncentiveStartDate(startDate)
                 setIncentiveEndDate(endDate)
-                setIncentiveInfo({ totalIncentive, orderCount, startDate, endDate })
+                setIncentiveInfo({
+                    totalIncentive,
+                    orderCount,
+                    startDate,
+                    endDate,
+                    riderFuelIncentive,
+                    riderFuelKm,
+                    riderFuelLogsCount,
+                    riderFuelPendingKm,
+                    riderFuelPendingAmount,
+                    vehicleType,
+                    fuelRatePerKm,
+                })
 
                 if (autoApply) {
                     setAllowancesList(prev => {
-                        const existingIdx = prev.findIndex(a => a.id === "incentive_orders" || a.name.toLowerCase().includes("incentive"))
+                        let next = [...prev]
+
+                        // 1. Order EP Points Incentive line
+                        const existingOrderIdx = next.findIndex(a => a.id === "incentive_orders" || (a.name.toLowerCase().includes("incentive") && !a.name.toLowerCase().includes("fuel")))
                         const incentiveItem = {
                             id: "incentive_orders",
                             name: `Incentive (${monthLabel} Orders)`,
                             amount: totalIncentive
                         }
-                        if (existingIdx !== -1) {
-                            const updated = [...prev]
-                            updated[existingIdx] = incentiveItem
-                            return updated
+                        if (existingOrderIdx !== -1) {
+                            next[existingOrderIdx] = incentiveItem
                         } else if (totalIncentive > 0) {
-                            return [...prev, incentiveItem]
+                            next.push(incentiveItem)
                         }
-                        return prev
+
+                        // 2. Rider Fuel KM Incentive line (Auto-calculated from approved Start/End KM logs)
+                        const existingFuelIdx = next.findIndex(a => a.id === "fuel_incentive_km" || a.name.toLowerCase().includes("fuel"))
+                        const fuelItem = {
+                            id: "fuel_incentive_km",
+                            name: `Fuel Incentive (${riderFuelKm} km @ ₹${fuelRatePerKm}/km)`,
+                            amount: riderFuelIncentive
+                        }
+                        if (existingFuelIdx !== -1) {
+                            next[existingFuelIdx] = fuelItem
+                        } else if (riderFuelIncentive > 0) {
+                            next.push(fuelItem)
+                        }
+
+                        return next
                     })
-                    if (totalIncentive > 0) {
-                        toast.success(`⚡ Auto-fetched ₹${totalIncentive.toLocaleString('en-IN')} incentive from ${orderCount} order${orderCount > 1 ? 's' : ''}!`)
+                    if (totalIncentive > 0 || riderFuelIncentive > 0) {
+                        const parts = []
+                        if (totalIncentive > 0) parts.push(`₹${totalIncentive.toLocaleString('en-IN')} incentive (${orderCount} orders)`)
+                        if (riderFuelIncentive > 0) parts.push(`₹${riderFuelIncentive.toLocaleString('en-IN')} fuel (${riderFuelKm} km)`)
+                        toast.success(`⚡ Auto-fetched ${parts.join(" + ")}!`)
                     }
                 }
             }
@@ -893,6 +943,26 @@ const UserManagement = ({ defaultTab }) => {
                                                         <span className={`px-2.5 py-1 text-xs font-bold rounded-lg uppercase tracking-wider border ${getRoleBadge(user.role)}`}>
                                                             {user.role}
                                                         </span>
+                                                        {(user.role === "rider" || user.vehicleType || Number(user.fuelRatePerKm) > 0) && (
+                                                            <div className="mt-1">
+                                                                {user.vehicleType ? (
+                                                                    <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                                                        user.vehicleType === "four_wheeler"
+                                                                            ? "text-indigo-700 bg-indigo-50 border-indigo-200"
+                                                                            : "text-teal-700 bg-teal-50 border-teal-200"
+                                                                    }`}>
+                                                                        {user.vehicleType === "four_wheeler" ? <Car className="h-2.5 w-2.5" /> : <Bike className="h-2.5 w-2.5" />}
+                                                                        {user.vehicleType === "four_wheeler" ? "4-Wheeler" : "2-Wheeler"}
+                                                                        {" · "}₹{Number(user.fuelRatePerKm) || 0}/km
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                                                                        <Fuel className="h-2.5 w-2.5" />
+                                                                        {Number(user.fuelRatePerKm) > 0 ? `₹${Number(user.fuelRatePerKm)}/km` : "Vehicle / Rate not set"}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        )}
                                                         <div className="mt-1">
                                                             {user.role === "admin" ? (
                                                                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200">
@@ -1734,9 +1804,28 @@ const UserManagement = ({ defaultTab }) => {
                                                 </div>
 
                                                 {incentiveInfo && (
-                                                    <div className="text-[11px] font-bold text-emerald-800 bg-white/90 border border-emerald-300 rounded-xl px-2.5 py-1.5 flex items-center justify-between shadow-2xs">
-                                                        <span>📦 {incentiveInfo.orderCount} Orders · ₹{incentiveInfo.totalIncentive.toLocaleString("en-IN")} Earned</span>
-                                                        <span className="text-[10px] text-emerald-600 font-extrabold uppercase">✓ Added to Allowances</span>
+                                                    <div className="space-y-1 text-[11px] font-bold text-emerald-800 bg-white/90 border border-emerald-300 rounded-xl px-2.5 py-2 shadow-2xs">
+                                                        <div className="flex items-center justify-between">
+                                                            <span>📦 {incentiveInfo.orderCount} Orders · {incentiveInfo.totalIncentive.toLocaleString("en-IN")} Unlocked EP Pts (₹{incentiveInfo.totalIncentive.toLocaleString("en-IN")})</span>
+                                                            <span className="text-[10px] text-emerald-600 font-extrabold uppercase">✓ Added to Allowances</span>
+                                                        </div>
+                                                        {(incentiveInfo.riderFuelIncentive > 0 || incentiveInfo.riderFuelKm > 0 || incentiveInfo.fuelRatePerKm > 0 || incentiveInfo.riderFuelPendingKm > 0) && (
+                                                            <div className="flex items-center justify-between pt-1 border-t border-emerald-100 text-teal-800">
+                                                                <span>
+                                                                    ⛽ Fuel ({incentiveInfo.vehicleType === "four_wheeler" ? "4W" : incentiveInfo.vehicleType === "two_wheeler" ? "2W" : "Rate"} @ ₹{incentiveInfo.fuelRatePerKm || 0}/km): {incentiveInfo.riderFuelKm || 0} km ({incentiveInfo.riderFuelLogsCount || 0} logs) = <strong>₹{(incentiveInfo.riderFuelIncentive || 0).toLocaleString("en-IN")}</strong>
+                                                                </span>
+                                                                {incentiveInfo.riderFuelPendingKm > 0 && (
+                                                                    <span className="text-[10px] text-amber-700 font-bold">
+                                                                        +{incentiveInfo.riderFuelPendingKm} km pending
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                        {incentiveInfo.availableWalletBalance !== undefined && (
+                                                            <div className="text-[10px] font-medium text-emerald-700">
+                                                                EP Wallet Bal: {incentiveInfo.availableWalletBalance} Pts · Pending Unlock: {incentiveInfo.pendingWalletPoints || 0} Pts · Requested Payout: {incentiveInfo.requestedRedemptionPoints || 0} Pts
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
@@ -1783,7 +1872,7 @@ const UserManagement = ({ defaultTab }) => {
                                             <div className="pt-2">
                                                 <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Quick add:</div>
                                                 <div className="flex flex-wrap gap-1.5">
-                                                    {["+Incentive", "+Performance Bonus", "+HRA", "+Travel Allowance"].map((chip) => (
+                                                    {["+Incentive", "+Fuel Incentive", "+Performance Bonus", "+HRA", "+Travel Allowance"].map((chip) => (
                                                         <button
                                                             key={chip}
                                                             type="button"
@@ -2300,7 +2389,19 @@ const UserManagement = ({ defaultTab }) => {
                                             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Role *</label>
                                             <select
                                                 value={formData.role}
-                                                onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                                                onChange={(e) => {
+                                                    const newRole = e.target.value;
+                                                    if (newRole === "rider" && !formData.vehicleType) {
+                                                        setFormData({
+                                                            ...formData,
+                                                            role: newRole,
+                                                            vehicleType: "two_wheeler",
+                                                            fuelRatePerKm: Number(formData.fuelRatePerKm) > 0 ? formData.fuelRatePerKm : 3,
+                                                        });
+                                                    } else {
+                                                        setFormData({ ...formData, role: newRole });
+                                                    }
+                                                }}
                                                 className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 text-sm outline-none"
                                             >
                                                 <option value="staff">Staff (Office / Operations)</option>
@@ -2308,7 +2409,131 @@ const UserManagement = ({ defaultTab }) => {
                                                 <option value="rider">Rider (Pickup / Delivery)</option>
                                                 <option value="admin">Administrator</option>
                                             </select>
+                                            {formData.role !== "rider" && !formData.vehicleType && Number(formData.fuelRatePerKm || 0) === 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFormData({ ...formData, vehicleType: "two_wheeler", fuelRatePerKm: 3 })}
+                                                    className="mt-1.5 text-[11px] font-semibold text-teal-600 hover:underline flex items-center gap-1"
+                                                >
+                                                    <Fuel className="h-3 w-3" /> + Set vehicle &amp; ₹/km fuel rate
+                                                </button>
+                                            )}
                                         </div>
+
+                                        {(formData.role === "rider" || formData.vehicleType || Number(formData.fuelRatePerKm) > 0) && (
+                                            <div className="col-span-2 p-4 rounded-2xl border border-teal-200 bg-teal-50/50 space-y-3">
+                                                <div className="flex items-center justify-between">
+                                                    <label className="text-xs font-bold text-teal-900 uppercase tracking-wider flex items-center gap-1.5">
+                                                        <Fuel className="h-4 w-4 text-teal-600" />
+                                                        Rider Vehicle &amp; Fuel Allowance (Per KM)
+                                                    </label>
+                                                    {formData.role !== "rider" && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setFormData({ ...formData, vehicleType: "", fuelRatePerKm: 0 })}
+                                                            className="text-[11px] font-semibold text-gray-500 hover:text-rose-600"
+                                                        >
+                                                            Clear Vehicle
+                                                        </button>
+                                                    )}
+                                                </div>
+
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const currRate = Number(formData.fuelRatePerKm) || 0;
+                                                            setFormData({
+                                                                ...formData,
+                                                                vehicleType: "two_wheeler",
+                                                                fuelRatePerKm: currRate === 0 || currRate === 10 ? 3 : currRate,
+                                                            });
+                                                        }}
+                                                        className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
+                                                            formData.vehicleType === "two_wheeler"
+                                                                ? "bg-white border-teal-500 ring-2 ring-teal-500/20 text-teal-950 shadow-xs"
+                                                                : "bg-white/70 border-gray-200 text-gray-700 hover:bg-white"
+                                                        }`}
+                                                    >
+                                                        <div className={`p-2 rounded-lg ${formData.vehicleType === "two_wheeler" ? "bg-teal-100 text-teal-700" : "bg-gray-100 text-gray-500"}`}>
+                                                            <Bike className="h-5 w-5" />
+                                                        </div>
+                                                        <div>
+                                                            <div className="text-xs font-bold">Two-Wheeler (2W)</div>
+                                                            <div className="text-[10px] text-gray-500">Bike / Scooter (e.g. ₹3/km)</div>
+                                                        </div>
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const currRate = Number(formData.fuelRatePerKm) || 0;
+                                                            setFormData({
+                                                                ...formData,
+                                                                vehicleType: "four_wheeler",
+                                                                fuelRatePerKm: currRate === 0 || currRate === 3 ? 10 : currRate,
+                                                            });
+                                                        }}
+                                                        className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
+                                                            formData.vehicleType === "four_wheeler"
+                                                                ? "bg-white border-indigo-500 ring-2 ring-indigo-500/20 text-indigo-950 shadow-xs"
+                                                                : "bg-white/70 border-gray-200 text-gray-700 hover:bg-white"
+                                                        }`}
+                                                    >
+                                                        <div className={`p-2 rounded-lg ${formData.vehicleType === "four_wheeler" ? "bg-indigo-100 text-indigo-700" : "bg-gray-100 text-gray-500"}`}>
+                                                            <Car className="h-5 w-5" />
+                                                        </div>
+                                                        <div>
+                                                            <div className="text-xs font-bold">Four-Wheeler (4W)</div>
+                                                            <div className="text-[10px] text-gray-500">Car / Van / Tempo (e.g. ₹10/km)</div>
+                                                        </div>
+                                                    </button>
+                                                </div>
+
+                                                <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+                                                    <div className="flex-1">
+                                                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                                                            Fuel Rate Paid Per KM (₹ / km) *
+                                                        </label>
+                                                        <div className="relative flex items-center">
+                                                            <span className="absolute left-3 text-xs font-bold text-gray-500">₹</span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                step="0.5"
+                                                                value={formData.fuelRatePerKm}
+                                                                onChange={(e) => {
+                                                                    const val = e.target.value;
+                                                                    setFormData({ ...formData, fuelRatePerKm: val === "" ? "" : Math.max(0, Number(val) || 0) });
+                                                                }}
+                                                                className="w-full pl-7 pr-14 py-2 bg-white border border-gray-200 rounded-xl text-sm font-extrabold text-gray-900 outline-none focus:ring-2 focus:ring-teal-500"
+                                                                placeholder="e.g. 3 or 10"
+                                                            />
+                                                            <span className="absolute right-3 text-xs font-semibold text-gray-400">/ km</span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-1.5 sm:pt-5">
+                                                        {[3, 4, 5, 10, 12].map((preset) => (
+                                                            <button
+                                                                key={preset}
+                                                                type="button"
+                                                                onClick={() => setFormData({ ...formData, fuelRatePerKm: preset })}
+                                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                                                                    Number(formData.fuelRatePerKm) === preset
+                                                                        ? "bg-teal-600 text-white border-teal-600"
+                                                                        : "bg-white text-gray-600 border-gray-200 hover:bg-teal-50"
+                                                                }`}
+                                                            >
+                                                                ₹{preset}/km
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                                <div className="text-[11px] text-teal-800 bg-white/80 px-3 py-1.5 rounded-lg border border-teal-100">
+                                                    Preview: For <strong>20 km</strong> ride at <strong>₹{Number(formData.fuelRatePerKm) || 0}/km</strong> → Rider Fuel Incentive = <strong>₹{Math.round((Number(formData.fuelRatePerKm) || 0) * 20)}</strong>
+                                                </div>
+                                            </div>
+                                        )}
 
                                         <div>
                                             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Designation</label>

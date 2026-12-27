@@ -15,7 +15,8 @@ import {
     LogOut,
     Loader2,
     ChevronRight,
-    Clock
+    Clock,
+    Fuel,
 } from "lucide-react"
 import { useAuth } from "../contexts/AuthContext"
 
@@ -100,17 +101,26 @@ const RiderDashboard = () => {
                         <LogOut className="h-5 w-5" />
                     </button>
                 </div>
-                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20 flex justify-between items-center">
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20 flex justify-between items-center gap-2">
                     <div className="flex items-center gap-3">
                         <Package className="h-5 w-5 text-white/70" />
                         <span className="font-bold text-lg">{tasks.length} Active Tasks</span>
                     </div>
-                    <button
-                        onClick={fetchTasks}
-                        className="text-white bg-white/20 px-4 py-1.5 rounded-xl text-sm font-semibold border border-white/20 active:scale-95 transition-all"
-                    >
-                        Refresh List
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => navigate("/rider-fuel")}
+                            className="text-white bg-emerald-500/90 hover:bg-emerald-500 px-3 py-1.5 rounded-xl text-xs font-bold border border-white/20 active:scale-95 transition-all flex items-center gap-1.5"
+                        >
+                            <Fuel className="h-3.5 w-3.5" />
+                            Log KM
+                        </button>
+                        <button
+                            onClick={fetchTasks}
+                            className="text-white bg-white/20 px-4 py-1.5 rounded-xl text-sm font-semibold border border-white/20 active:scale-95 transition-all"
+                        >
+                            Refresh List
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -235,11 +245,18 @@ const RiderDashboard = () => {
                 )}
             </div>
 
-            {/* Bottom Nav Placeholder */}
+            {/* Bottom Nav */}
             <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 p-4 flex justify-around items-center">
                 <button className="flex flex-col items-center gap-1 text-primary-600">
                     <Truck className="h-6 w-6" />
                     <span className="text-[10px] font-bold uppercase">Tasks</span>
+                </button>
+                <button
+                    onClick={() => navigate("/rider-fuel")}
+                    className="flex flex-col items-center gap-1 text-emerald-600"
+                >
+                    <Fuel className="h-6 w-6" />
+                    <span className="text-[10px] font-bold uppercase">Fuel &amp; KM</span>
                 </button>
                 <button
                     onClick={() => toast("Profile settings coming soon!")}

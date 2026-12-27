@@ -99,6 +99,7 @@ const expenseRoutes = require("./routes/expenses");
 const worksheetRoutes = require("./routes/worksheets");
 const communicationRoutes = require("./routes/communication");
 const salaryRoutes = require("./routes/salary");
+const riderFuelRoutes = require("./routes/riderFuel");
 
 app.use("/api/auth", authRoutes);
 app.use("/api/bookings", bookingRoutes);
@@ -125,6 +126,7 @@ app.use("/api/expenses", expenseRoutes);
 app.use("/api/worksheets", worksheetRoutes);
 app.use("/api/communication", communicationRoutes);
 app.use("/api/salary", salaryRoutes);
+app.use("/api/rider-fuel", riderFuelRoutes);
 
 app.use("/api/intake", intakeRoutes);
 

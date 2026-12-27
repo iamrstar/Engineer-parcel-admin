@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "../contexts/AuthContext"
 import axios from "axios"
 import toast from "react-hot-toast"
-import { Package, LayoutDashboard, FileText, MapPin, Ticket, LogOut, Menu, X, BarChart, Bell, Users, Building, CheckSquare, ClipboardList, UserCheck, MessageCircle, CheckCircle, Moon, Sun, Gift, Trophy, Receipt, Calculator, FileSpreadsheet, Megaphone, Wallet, Shield } from "lucide-react"
+import { Package, LayoutDashboard, FileText, MapPin, Ticket, LogOut, Menu, X, BarChart, Bell, Users, Building, CheckSquare, ClipboardList, UserCheck, MessageCircle, CheckCircle, Moon, Sun, Gift, Trophy, Receipt, Calculator, Megaphone, Wallet, Shield, Search, Fuel } from "lucide-react"
 import { socket } from "../utils/socket"
 import { Activity as ActivityIcon } from "lucide-react"
 import { useTheme } from "../contexts/ThemeContext"
@@ -12,22 +12,30 @@ import GeofenceGuard from "./GeofenceGuard"
 
 const Layout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarSearch, setSidebarSearch] = useState("")
+  const [highlightedSearchIdx, setHighlightedSearchIdx] = useState(0)
+  const desktopSearchInputRef = useRef(null)
   const [eDocketCount, setEDocketCount] = useState(0)
   const [pendingOrdersCount, setPendingOrdersCount] = useState(0)
   const [tasksCount, setTasksCount] = useState(0)
   const [recentOrders, setRecentOrders] = useState([])
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
-  const { logout } = useAuth()
+  const { logout, user } = useAuth()
+  const isAdmin = user && (!user.role || user.role.toLowerCase() === 'admin' || user.role.toLowerCase() === 'main_admin')
   const { isDarkMode, toggleDarkMode } = useTheme()
   const { status: geofenceStatus, distanceMeters, isInsideGeofence, officeConfig, geofenceConfig, userAccessMode } = useGeofence()
   const location = useLocation()
   const navigate = useNavigate()
 
   const [unacceptedIncentivesCount, setUnacceptedIncentivesCount] = useState(0)
+  const [walletRedemptionsCount, setWalletRedemptionsCount] = useState(0)
+  const [pendingExpenseClaimsCount, setPendingExpenseClaimsCount] = useState(0)
+  const [pendingFuelLogsCount, setPendingFuelLogsCount] = useState(0)
+  const isAdminRef = useRef(Boolean(isAdmin))
+  isAdminRef.current = Boolean(isAdmin)
   const prevCountRef = useRef(0)
   const prevPendingRef = useRef(0)
   const isFirstLoadRef = useRef(true)
-  const seenActivityIdsRef = useRef(new Set())
   const audioRef = useRef(null)
   const [isAudioUnlocked, setIsAudioUnlocked] = useState(false)
 
@@ -250,6 +258,59 @@ const Layout = ({ children }) => {
     })
   }
 
+  const showWalletRedemptionAlert = (data) => {
+    if (!audioRef.current) {
+      const audio = new Audio("/notification.mp3")
+      audio.play().catch(e => console.error("Audio play failed:", e))
+    }
+
+    toast((t) => (
+      <div className="flex flex-col gap-3 min-w-[300px] bg-white p-1">
+        <div className="flex items-center gap-3 border-b border-emerald-100 pb-2">
+          <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center animate-pulse">
+            <Gift className="h-5 w-5 text-emerald-600" />
+          </div>
+          <div>
+            <h4 className="font-bold text-gray-900 leading-tight">EP Wallet Redemption!</h4>
+            <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Payout Request</p>
+          </div>
+        </div>
+
+        <div className="py-1">
+          <p className="text-sm text-gray-700 font-medium leading-relaxed">
+            <span className="font-bold">{data.userName || "Staff"}</span> requested to redeem{" "}
+            <span className="font-bold text-emerald-600">{data.pointsRequested || 1000} EP Pts (₹{data.rupeeValue || data.pointsRequested || 1000})</span>
+          </p>
+          {data.staffNote && (
+            <p className="mt-1 text-xs text-gray-500 italic">"{data.staffNote}"</p>
+          )}
+        </div>
+
+        <div className="flex gap-2 pt-2 border-t border-gray-100">
+          <button
+            onClick={() => {
+              toast.dismiss(t.id)
+              navigate("/ep-wallet")
+            }}
+            className="flex-1 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 font-bold shadow-lg shadow-emerald-100 transition-all active:scale-95 text-xs flex items-center justify-center gap-2"
+          >
+            Review &amp; Pay
+          </button>
+          <button
+            onClick={() => toast.dismiss(t.id)}
+            className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 font-bold transition-all text-xs"
+          >
+            Dismiss
+          </button>
+        </div>
+      </div>
+    ), {
+      duration: 15000,
+      position: 'top-right',
+      style: { border: 'none', padding: '12px', borderRadius: '16px', boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)' },
+    })
+  }
+
   const fetchCount = async (silent = false) => {
     try {
       const token = localStorage.getItem("adminToken") || localStorage.getItem("token")
@@ -296,6 +357,33 @@ const Layout = ({ children }) => {
         // ignore if not staff or error
       }
 
+      if (isAdminRef.current) {
+        try {
+          const resWallet = await axios.get(`${import.meta.env.VITE_API_URL}/api/incentives/wallet/pending-count`, {
+            headers: { Authorization: `Bearer ${token}` }
+          })
+          setWalletRedemptionsCount(resWallet.data.count || 0)
+        } catch (err) {
+          // ignore if not admin or error
+        }
+        try {
+          const resClaims = await axios.get(`${import.meta.env.VITE_API_URL}/api/expenses/staff-claim/pending-count`, {
+            headers: { Authorization: `Bearer ${token}` }
+          })
+          setPendingExpenseClaimsCount(resClaims.data.count || 0)
+        } catch (err) {
+          // ignore
+        }
+        try {
+          const resFuel = await axios.get(`${import.meta.env.VITE_API_URL}/api/rider-fuel/pending-count`, {
+            headers: { Authorization: `Bearer ${token}` }
+          })
+          setPendingFuelLogsCount(resFuel.data.count || 0)
+        } catch (err) {
+          // ignore
+        }
+      }
+
       prevCountRef.current = newCount
       prevPendingRef.current = newPending
       setEDocketCount(newCount)
@@ -332,6 +420,40 @@ const Layout = ({ children }) => {
         console.log("👤 Real-time Lead:", data)
         showLeadAlert(data)
       })
+
+      socket.on("wallet_redemption_request", (data) => {
+        console.log("💰 Real-time EP Wallet Redemption Request:", data)
+        if (isAdminRef.current) {
+          showWalletRedemptionAlert(data)
+          fetchCount(true)
+        }
+      })
+
+      socket.on("wallet_redemption_updated", () => {
+        fetchCount(true)
+      })
+
+      socket.on("new_staff_expense_claim", (data) => {
+        if (isAdminRef.current) {
+          toast.success(`🧾 ${data.staffName || "Staff"} submitted ₹${data.amount} expense claim (${data.category})`)
+          fetchCount(true)
+        }
+      })
+
+      socket.on("staff_expense_updated", () => {
+        fetchCount(true)
+      })
+
+      socket.on("new_rider_fuel_log", (data) => {
+        if (isAdminRef.current) {
+          toast.success(`⛽ ${data.riderName || "Rider"} logged ${data.distanceKm} km (₹${Math.round(data.fuelAmount || 0)})`)
+          fetchCount(true)
+        }
+      })
+
+      socket.on("rider_fuel_updated", () => {
+        fetchCount(true)
+      })
     }
 
     fetchCount()
@@ -343,46 +465,51 @@ const Layout = ({ children }) => {
       socket.off("status_update")
       socket.off("new_incentive_task")
       socket.off("new_lead")
+      socket.off("wallet_redemption_request")
+      socket.off("wallet_redemption_updated")
+      socket.off("new_staff_expense_claim")
+      socket.off("staff_expense_updated")
+      socket.off("new_rider_fuel_log")
+      socket.off("rider_fuel_updated")
       socket.disconnect()
     }
   }, [])
 
-  const { user } = useAuth()
-  const isAdmin = user && (!user.role || user.role.toLowerCase() === 'admin' || user.role.toLowerCase() === 'main_admin')
-
   const allNavigation = [
-    { name: "Dashboard", href: "/", icon: LayoutDashboard },
-    { name: "Booking", href: "/bookings", icon: FileText, badge: pendingOrdersCount },
-    { name: "E-Docket", href: "/e-docket", icon: Package, badge: eDocketCount },
-    { name: "Sales Report", href: "/sales-report", icon: BarChart },
-    { name: "Web Analytics", href: "/analytics", icon: ActivityIcon },
-    { name: "Performance", href: "/performance", icon: Trophy },
-    { name: "Incentive Report", href: "/incentive-report", icon: FileText },
-    { name: "Pincodes", href: "/pincodes", icon: MapPin },
-    { name: "Coupons", href: "/coupons", icon: Ticket },
-    { name: "Create Order", href: "/manual-booking", icon: Ticket },
-    { name: "Tasks", href: "/tasks", icon: CheckSquare, badge: tasksCount },
-    { name: isAdmin ? "Tasks Management" : "Staff Tasks", href: "/tracking-tasks", icon: ClipboardList, badge: unacceptedIncentivesCount },
-    { name: "Daily Work Log", href: "/daily-worksheet", icon: FileSpreadsheet },
-    { name: "Communication", href: "/communication", icon: Megaphone },
-    { name: "Attendance", href: "/attendance", icon: UserCheck },
-    { name: "Attendance Report", href: "/attendance-report", icon: FileText },
-    { name: "User Management", href: "/user-management", icon: Users },
-    { name: "Payroll & Salary", href: "/payroll", icon: Wallet },
-    { name: "Corporate Partners", href: "/partners", icon: Building },
-    { name: "Invoice Builder", href: "/invoice-builder", icon: Receipt },
-    { name: "Quotation Builder", href: "/quotation-builder", icon: Calculator },
-    { name: "Courier Dockets", href: "/docket-management", icon: ClipboardList },
-    { name: "Manage Queries", href: "/queries", icon: MessageCircle },
-    { name: "Leads", href: "/leads", icon: Users },
-    { name: "Offices", href: "/offices", icon: Building },
-    { name: "Access Control", href: "/access-control", icon: UserCheck },
+    { name: "Dashboard", href: "/", icon: LayoutDashboard, keywords: "home overview summary kpi stats" },
+    { name: "Booking", href: "/bookings", icon: FileText, badge: pendingOrdersCount, keywords: "orders shipments bookings status payment verification" },
+    { name: "E-Docket", href: "/e-docket", icon: Package, badge: eDocketCount, keywords: "edocket agent intake bookings" },
+    { name: "Sales Report", href: "/sales-report", icon: BarChart, keywords: "sales revenue profit pnl ceo report margin" },
+    { name: "Web Analytics", href: "/analytics", icon: ActivityIcon, keywords: "website traffic visitors analytics" },
+    { name: "Performance", href: "/performance", icon: Trophy, keywords: "leaderboard staff score ranking stats" },
+    { name: "Incentive Report", href: "/incentive-report", icon: FileText, keywords: "incentives commission payout staff report" },
+    { name: "EP Wallet", href: "/ep-wallet", icon: Gift, badge: isAdmin ? walletRedemptionsCount : undefined, keywords: "points wallet redeem bonus deduction rewards" },
+    { name: "Pincodes", href: "/pincodes", icon: MapPin, keywords: "pincode serviceability edl zones delivery" },
+    { name: "Coupons", href: "/coupons", icon: Ticket, keywords: "promo discount offer codes" },
+    { name: "Create Order", href: "/manual-booking", icon: Ticket, keywords: "manual booking new order parcel" },
+    { name: "Tasks", href: "/tasks", icon: CheckSquare, badge: tasksCount, keywords: "todo daily tasks work" },
+    { name: isAdmin ? "Tasks Management" : "Staff Tasks", href: "/tracking-tasks", icon: ClipboardList, badge: unacceptedIncentivesCount, keywords: "assign tracking staff tasks" },
+    { name: "Communication", href: "/communication", icon: Megaphone, keywords: "announcements notices messages broadcast" },
+    { name: "Attendance", href: "/attendance", icon: UserCheck, keywords: "checkin checkout punch attendance" },
+    { name: "Attendance Report", href: "/attendance-report", icon: FileText, keywords: "attendance logs monthly leaves hours" },
+    { name: "User Management", href: "/user-management", icon: Users, keywords: "staff employees users roles salary permissions" },
+    { name: "Payroll & Salary", href: "/payroll", icon: Wallet, keywords: "salary payslip payroll wages monthly" },
+    { name: isAdmin ? "Rider Fuel & KM" : "My Fuel & KM", href: "/rider-fuel", icon: Fuel, badge: isAdmin ? pendingFuelLogsCount : undefined, keywords: "rider fuel km kilometer odometer petrol diesel two four wheeler allowance" },
+    { name: isAdmin ? "Expense Tracker" : "Submit Expense", href: "/expense-tracker", icon: Receipt, badge: isAdmin ? pendingExpenseClaimsCount : undefined, keywords: "expenses rent electricity fuel travel reimbursement dilution profit margin ceo" },
+    { name: "Corporate Partners", href: "/partners", icon: Building, keywords: "b2b partner api key mou vendor client" },
+    { name: "Invoice Builder", href: "/invoice-builder", icon: Receipt, keywords: "invoice billing gst pdf receipt" },
+    { name: "Quotation Builder", href: "/quotation-builder", icon: Calculator, keywords: "quote quotation estimate price rate" },
+    { name: "Courier Dockets", href: "/docket-management", icon: ClipboardList, keywords: "awb docket inventory dtdc delhivery bluedart" },
+    { name: "Manage Queries", href: "/queries", icon: MessageCircle, keywords: "raise query leave issue application support tickets queries help" },
+    { name: "Leads", href: "/leads", icon: Users, keywords: "crm inquiries followup pipeline hot warm cold whatsapp" },
+    { name: "Offices", href: "/offices", icon: Building, keywords: "branch hubs geofence location office" },
+    { name: "Access Control", href: "/access-control", icon: UserCheck, keywords: "security permissions access roles" },
   ]
 
   const defaultStaffAllowed = [
     "Dashboard", "Booking", "E-Docket", "Pincodes", "Create Order",
-    "Corporate Partners", "Partner Management", "Invoice Builder", "Quotation Builder", "Daily Work Log", "Communication", "Staff Tasks", "Tasks Management", "Manage Queries",
-    "Courier Dockets", "Docket Management", "Leads", "Performance"
+    "Corporate Partners", "Partner Management", "Invoice Builder", "Quotation Builder", "Communication", "Staff Tasks", "Tasks Management", "Manage Queries",
+    "Courier Dockets", "Docket Management", "Leads", "Performance", "EP Wallet", "Submit Expense", "Expense Tracker", "Rider Fuel & KM", "My Fuel & KM"
   ];
 
   const navigation = isAdmin
@@ -390,7 +517,7 @@ const Layout = ({ children }) => {
     : allNavigation.filter(item => {
       if (user?.permissions && Array.isArray(user.permissions) && user.permissions.length > 0) {
         if (user.permissions.includes("ALL")) return true;
-        if (item.name === "Daily Work Log") return true;
+        if (item.name === "Manage Queries" || item.name === "EP Wallet" || item.name === "Submit Expense" || item.name === "Expense Tracker" || item.name === "Rider Fuel & KM" || item.name === "My Fuel & KM") return true;
         return user.permissions.includes(item.name) ||
           user.permissions.includes(item.name.replace("My ", "Staff ")) ||
           (item.name === "Corporate Partners" && user.permissions.includes("Partner Management")) ||
@@ -398,10 +525,198 @@ const Layout = ({ children }) => {
       }
       return defaultStaffAllowed.includes(item.name);
     }).map(item => {
-      if (item.name === "Manage Queries") return { ...item, name: "My Queries" }
+      if (item.name === "Manage Queries") return { ...item, name: "Raise Query / Leave" }
       if (item.name === "Staff Tasks" || item.name === "Tasks Management") return { ...item, name: "My Tasks" }
       return item
     });
+
+  // Score & filter navigation items when user types in sidebar search (substring + keyword + fuzzy subsequence)
+  const trimmedSearch = sidebarSearch.trim().toLowerCase()
+  const filteredNavigation = trimmedSearch
+    ? navigation
+      .map((item) => {
+        const nameLower = item.name.toLowerCase()
+        const words = nameLower.split(/[\s&/-]+/)
+        const keywordsLower = (item.keywords || "").toLowerCase()
+        const hrefLower = (item.href || "").toLowerCase()
+
+        let score = 0
+        let matchedHint = null
+
+        if (nameLower.startsWith(trimmedSearch)) {
+          score = 100
+        } else if (words.some((w) => w.startsWith(trimmedSearch))) {
+          score = 85
+        } else if (nameLower.includes(trimmedSearch)) {
+          score = 70
+        } else {
+          // Check multi-word tokens or keyword matches
+          const tokens = trimmedSearch.split(/\s+/).filter(Boolean)
+          const allTokensMatch = tokens.every(
+            (t) => nameLower.includes(t) || keywordsLower.includes(t) || hrefLower.includes(t)
+          )
+          if (allTokensMatch) {
+            score = 50
+            const kwMatch = (item.keywords || "").split(/\s+/).find((k) => k.toLowerCase().includes(tokens[0]))
+            if (kwMatch && !nameLower.includes(tokens[0])) matchedHint = kwMatch
+          } else if (trimmedSearch.length >= 2) {
+            // Ordered character subsequence match for typo-tolerant "similar thing" lookup
+            let qi = 0
+            for (let i = 0; i < nameLower.length && qi < trimmedSearch.length; i++) {
+              if (nameLower[i] === trimmedSearch[qi]) qi++
+            }
+            if (qi === trimmedSearch.length) {
+              score = 25
+            }
+          }
+        }
+
+        return score > 0 ? { ...item, _score: score, _matchedHint: matchedHint } : null
+      })
+      .filter(Boolean)
+      .sort((a, b) => b._score - a._score)
+    : navigation
+
+  useEffect(() => {
+    setHighlightedSearchIdx(0)
+  }, [trimmedSearch])
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        desktopSearchInputRef.current?.focus()
+      }
+    }
+    window.addEventListener("keydown", onGlobalKeyDown)
+    return () => window.removeEventListener("keydown", onGlobalKeyDown)
+  }, [])
+
+  const handleSearchKeyDown = (e, isMobile) => {
+    if (!trimmedSearch) {
+      if (e.key === "Escape") e.currentTarget.blur()
+      return
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault()
+      setHighlightedSearchIdx((i) => (filteredNavigation.length ? (i + 1) % filteredNavigation.length : 0))
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault()
+      setHighlightedSearchIdx((i) => (filteredNavigation.length ? (i - 1 + filteredNavigation.length) % filteredNavigation.length : 0))
+    } else if (e.key === "Enter" && filteredNavigation.length > 0) {
+      e.preventDefault()
+      const target = filteredNavigation[highlightedSearchIdx] || filteredNavigation[0]
+      if (target) {
+        navigate(target.href)
+        setSidebarSearch("")
+        if (isMobile) setSidebarOpen(false)
+      }
+    } else if (e.key === "Escape") {
+      setSidebarSearch("")
+    }
+  }
+
+  const renderSidebarSearchAndNav = (isMobile = false) => (
+    <>
+      <div className="px-3 pt-2.5 pb-1.5 relative">
+        <div className="relative flex items-center">
+          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 pointer-events-none" />
+          <input
+            ref={isMobile ? undefined : desktopSearchInputRef}
+            type="text"
+            value={sidebarSearch}
+            onChange={(e) => setSidebarSearch(e.target.value)}
+            onKeyDown={(e) => handleSearchKeyDown(e, isMobile)}
+            placeholder="Quick search... (⌘K)"
+            aria-label="Search sidebar menu"
+            className="w-full pl-8 pr-7 py-1.5 text-xs font-semibold rounded-xl bg-gray-100/80 dark:bg-white/5 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500/40 focus:border-primary-500 focus:bg-white dark:focus:bg-[#141414] transition-all"
+          />
+          {sidebarSearch && (
+            <button
+              type="button"
+              onClick={() => setSidebarSearch("")}
+              className="absolute right-2 p-0.5 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-200/60 dark:hover:bg-white/10 transition-colors"
+              title="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Floating Quick-Match Pop-Out when typing */}
+        {trimmedSearch && (
+          <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+            <span>{filteredNavigation.length} {filteredNavigation.length === 1 ? "match" : "matches"}</span>
+            {filteredNavigation.length > 0 && <span>↵ Open</span>}
+          </div>
+        )}
+      </div>
+
+      <nav className="flex-1 px-3 py-1 space-y-0.5 overflow-y-auto custom-scrollbar">
+        {filteredNavigation.length === 0 ? (
+          <div className="mx-1 mt-2 p-4 rounded-xl border border-dashed border-gray-200 dark:border-white/10 bg-gray-50/70 dark:bg-white/[0.02] text-center">
+            <p className="text-xs font-bold text-gray-500 dark:text-gray-400">No menu matches "{sidebarSearch}"</p>
+            <button
+              type="button"
+              onClick={() => setSidebarSearch("")}
+              className="mt-2 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline"
+            >
+              Show all pages
+            </button>
+          </div>
+        ) : (
+          filteredNavigation.map((item, idx) => {
+            const isActive = location.pathname === item.href
+            const isSearchPopped = Boolean(trimmedSearch)
+            const isKeyboardSelected = isSearchPopped && idx === highlightedSearchIdx
+            return (
+              <Link
+                key={item.name}
+                to={item.href}
+                onClick={() => {
+                  if (isMobile) setSidebarOpen(false)
+                  if (isSearchPopped) setSidebarSearch("")
+                }}
+                onMouseEnter={() => isSearchPopped && setHighlightedSearchIdx(idx)}
+                className={`group flex items-center justify-between px-3 py-1.5 rounded-xl text-sm font-bold transition-all duration-200 ${isActive
+                    ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-lg shadow-primary-500/25"
+                    : isKeyboardSelected
+                      ? "bg-primary-50 dark:bg-primary-500/15 text-primary-700 dark:text-primary-300 ring-1 ring-primary-500/30 shadow-sm translate-x-0.5"
+                      : isSearchPopped
+                        ? "bg-gray-50/80 dark:bg-white/[0.03] text-gray-700 dark:text-gray-200 hover:bg-primary-50/60 dark:hover:bg-white/10"
+                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white hover:scale-[1.01]"
+                  }`}
+              >
+                <div className="flex items-center min-w-0">
+                  <item.icon
+                    className={`h-5 w-5 mr-3 shrink-0 transition-transform duration-200 ${isActive
+                        ? "text-white"
+                        : isKeyboardSelected
+                          ? "text-primary-600 dark:text-primary-400 scale-110"
+                          : "text-gray-400 group-hover:text-primary-500 group-hover:scale-110"
+                      }`}
+                  />
+                  <div className="truncate">
+                    <span className="truncate block leading-tight">{item.name}</span>
+                    {item._matchedHint && (
+                      <span className={`text-[10px] font-semibold block leading-tight ${isActive ? "text-white/80" : "text-primary-500/80 dark:text-primary-400/80"}`}>
+                        matched: {item._matchedHint}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {item.badge > 0 && (
+                  <span className={`inline-flex items-center justify-center px-2 py-0.5 text-[10px] font-black rounded-full shrink-0 ml-2 ${isActive ? "bg-white text-primary-600" : "bg-red-500 text-white shadow-sm shadow-red-500/30"}`}>
+                    {item.badge}
+                  </span>
+                )}
+              </Link>
+            )
+          })
+        )}
+      </nav>
+    </>
+  )
 
   const handleLogout = () => {
     logout()
@@ -431,32 +746,7 @@ const Layout = ({ children }) => {
               <X className="h-6 w-6" />
             </button>
           </div>
-          <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto custom-scrollbar">
-            {navigation.map((item) => {
-              const isActive = location.pathname === item.href
-              return (
-                <Link
-                  key={item.name}
-                  to={item.href}
-                  onClick={() => setSidebarOpen(false)}
-                  className={`group flex items-center justify-between px-3 py-1.5 rounded-xl text-sm font-bold transition-all duration-300 ${isActive
-                      ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-lg shadow-primary-500/25"
-                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                    }`}
-                >
-                  <div className="flex items-center">
-                    <item.icon className={`h-5 w-5 mr-3 transition-transform duration-300 ${isActive ? 'text-white' : 'text-gray-400 group-hover:text-primary-500 group-hover:scale-110'}`} />
-                    {item.name}
-                  </div>
-                  {item.badge > 0 && (
-                    <span className={`inline-flex items-center justify-center px-2 py-0.5 text-[10px] font-black rounded-full ${isActive ? 'bg-white text-primary-600' : 'bg-red-500 text-white shadow-sm shadow-red-500/30'}`}>
-                      {item.badge}
-                    </span>
-                  )}
-                </Link>
-              )
-            })}
-          </nav>
+          {renderSidebarSearchAndNav(true)}
           <div className="p-3 border-t border-gray-100 bg-gray-50/50 flex items-center justify-between mt-auto">
             <button
               onClick={handleLogout}
@@ -483,31 +773,7 @@ const Layout = ({ children }) => {
               </div>
             </Link>
           </div>
-          <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto custom-scrollbar">
-            {navigation.map((item) => {
-              const isActive = location.pathname === item.href
-              return (
-                <Link
-                  key={item.name}
-                  to={item.href}
-                  className={`group flex items-center justify-between px-3 py-1.5 rounded-xl text-sm font-bold transition-all duration-300 ${isActive
-                      ? "bg-gradient-to-r from-primary-600 to-primary-500 text-white shadow-lg shadow-primary-500/25 transform scale-[1.02]"
-                      : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white hover:scale-[1.01]"
-                    }`}
-                >
-                  <div className="flex items-center">
-                    <item.icon className={`h-5 w-5 mr-3 transition-transform duration-300 ${isActive ? 'text-white' : 'text-gray-400 group-hover:text-primary-500 group-hover:scale-110'}`} />
-                    {item.name}
-                  </div>
-                  {item.badge > 0 && (
-                    <span className={`inline-flex items-center justify-center px-2 py-0.5 text-[10px] font-black rounded-full ${isActive ? 'bg-white text-primary-600' : 'bg-red-500 text-white shadow-sm shadow-red-500/30'}`}>
-                      {item.badge}
-                    </span>
-                  )}
-                </Link>
-              )
-            })}
-          </nav>
+          {renderSidebarSearchAndNav(false)}
           <div className="p-3 border-t border-gray-100 dark:border-white/10 bg-gray-50/50 dark:bg-black/50 flex items-center justify-between mt-auto transition-colors duration-300">
             {/* Compact User Profile Snippet */}
             <div className="flex items-center gap-2 overflow-hidden max-w-[70%]">

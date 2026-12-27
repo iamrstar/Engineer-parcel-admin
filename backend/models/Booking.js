@@ -150,6 +150,15 @@ const bookingSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Customer-end collectible / order value (distinct from partner billing pricing.totalAmount)
+    customerAmount: {
+      type: Number,
+      default: 0,
+    },
+    codAmount: {
+      type: Number,
+      default: 0,
+    },
     paymentProof: {
       type: String, // URL/path to the image
     },
@@ -189,6 +198,10 @@ const bookingSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
     },
+    packingPenalty: { type: Boolean, default: false },
+    packingPenaltyReason: { type: String, default: "" },
+    reviewVerified: { type: Boolean, default: false },
+    reviewProofUrl: { type: String, default: "" },
     internalRolesDescription: String,
     roleChangesHistory: [
       {

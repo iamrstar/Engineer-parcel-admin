@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import axios from "axios"
-import { Package, Clock, CheckCircle, Truck, DollarSign, Bell, X, Database, Activity, Tag, MapPin, Search, ClipboardList, XCircle, MessageCircle, BarChart3, Users } from "lucide-react"
+import { Package, Clock, CheckCircle, Truck, DollarSign, Bell, X, Database, Activity, Tag, MapPin, Search, ClipboardList, XCircle, MessageCircle, Users } from "lucide-react"
 import { Link } from "react-router-dom"
 import { useAuth } from "../contexts/AuthContext"
 import toast from "react-hot-toast"
@@ -14,6 +14,8 @@ const Dashboard = () => {
     deliveredBookings: 0,
     inTransitBookings: 0,
     totalRevenue: 0,
+    paidRevenue: 0,
+    pendingRevenue: 0,
   })
   const [taskStats, setTaskStats] = useState({
     active: 0,
@@ -195,6 +197,7 @@ const Dashboard = () => {
     {
       name: "Total Revenue",
       value: `₹${stats.totalRevenue.toLocaleString()}`,
+      subText: `Paid ₹${Number(stats.paidRevenue || 0).toLocaleString()} · Pending ₹${Number(stats.pendingRevenue || 0).toLocaleString()}`,
       icon: DollarSign,
       gradient: "from-primary-600 to-primary-400",
       shadow: "shadow-primary-500/30",
@@ -477,6 +480,9 @@ const Dashboard = () => {
             <div className="relative z-10">
               <p className="text-3xl font-black text-gray-900 dark:text-white tracking-tight mb-0.5">{stat.value}</p>
               <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{stat.name}</p>
+              {stat.subText && (
+                <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mt-1.5">{stat.subText}</p>
+              )}
             </div>
             
             {/* Minimal accent line at bottom */}

@@ -24,12 +24,14 @@ import Queries from "./pages/Queries"
 import Attendance from "./pages/Attendance"
 import AttendanceReport from "./pages/AttendanceReport"
 import IncentiveReport from "./pages/IncentiveReport"
+import EPWallet from "./pages/EPWallet"
+import ExpenseTracker from "./pages/ExpenseTracker"
+import RiderFuelTracker from "./pages/RiderFuelTracker"
 import AccessControl from "./pages/AccessControl"
 import Offices from "./pages/Offices"
 import Leads from "./pages/Leads"
 import InvoiceBuilder from "./pages/InvoiceBuilder"
 import QuotationBuilder from "./pages/QuotationBuilder"
-import DailyWorksheet from "./pages/DailyWorksheet"
 import Communication from "./pages/Communication"
 import PartnerPortalLogin from "./pages/partner-portal/Login"
 import PartnerPortalDashboard from "./pages/partner-portal/Dashboard"
@@ -212,16 +214,6 @@ function App() {
             }
           />
           <Route
-            path="/daily-worksheet"
-            element={
-              <ProtectedRoute>
-                <Layout>
-                  <DailyWorksheet />
-                </Layout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
             path="/communication"
             element={
               <ProtectedRoute>
@@ -297,6 +289,36 @@ function App() {
               <ProtectedRoute>
                 <Layout>
                   <IncentiveReport />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/ep-wallet"
+            element={
+              <ProtectedRoute>
+                <Layout>
+                  <EPWallet />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/expense-tracker"
+            element={
+              <ProtectedRoute>
+                <Layout>
+                  <ExpenseTracker />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/rider-fuel"
+            element={
+              <ProtectedRoute>
+                <Layout>
+                  <RiderFuelTracker />
                 </Layout>
               </ProtectedRoute>
             }
