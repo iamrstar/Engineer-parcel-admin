@@ -11,6 +11,7 @@ const User = require("../models/User");
 const SalarySlip = require("../models/SalarySlip");
 const WalletRedemption = require("../models/WalletRedemption");
 const RiderFuelLog = require("../models/RiderFuelLog");
+const PettyCashEntry = require("../models/PettyCashEntry");
 const authMiddleware = require("../middleware/auth");
 
 const classifySlipEarnings = (earnings = []) => {
@@ -972,6 +973,7 @@ router.get("/tracker/monthly", adminAuth, async (req, res) => {
           amount: amt,
           date: exp.date,
           receiptImage: exp.receiptImage,
+          notes: exp.notes || "",
           source: exp.source === "staff_claim" ? "Staff Claim" : "Daily Expense Entry",
         });
       } else if (FUEL_TRAVEL_CATEGORIES.has(exp.category)) {
@@ -983,7 +985,7 @@ router.get("/tracker/monthly", adminAuth, async (req, res) => {
           amount: amt,
           source: exp.source === "staff_claim" ? "Staff Claim (Approved)" : "Daily Entry",
           receiptImage: exp.receiptImage,
-          notes: exp.notes,
+          notes: exp.notes || "",
         });
       } else if (ELECTRICITY_CATEGORIES.has(exp.category)) {
         electricityItems.push({
@@ -993,6 +995,7 @@ router.get("/tracker/monthly", adminAuth, async (req, res) => {
           paidTo: personLabel,
           amount: amt,
           receiptImage: exp.receiptImage,
+          notes: exp.notes || "",
           source: exp.source === "staff_claim" ? "Staff Claim" : "Daily Entry",
         });
       } else if (INCENTIVE_CATEGORIES.has(exp.category)) {
@@ -1002,6 +1005,7 @@ router.get("/tracker/monthly", adminAuth, async (req, res) => {
           amount: amt,
           source: "Manual Expense Entry",
           receiptImage: exp.receiptImage,
+          notes: exp.notes || "",
         });
       } else {
         otherItems.push({
@@ -1012,6 +1016,7 @@ router.get("/tracker/monthly", adminAuth, async (req, res) => {
           paidTo: personLabel,
           amount: amt,
           receiptImage: exp.receiptImage,
+          notes: exp.notes || "",
           source: exp.source === "staff_claim" ? "Staff Claim (Approved)" : "Daily Entry",
         });
       }
@@ -1290,12 +1295,9 @@ router.delete("/fixed/:id", adminAuth, async (req, res) => {
 
 router.post("/staff-claim", authMiddleware, upload.single("receipt"), async (req, res) => {
   try {
-    const { title, category, amount, date, notes, paymentMode } = req.body;
+    const { title, category, amount, date, notes, remarks, paymentMode, paidFromPettyCashRequested } = req.body;
     if (!title || !category || amount === undefined) {
       return res.status(400).json({ success: false, message: "Title, category, and amount are required" });
-    }
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: "Receipt / Bill proof image is required for staff expense claims" });
     }
 
     const numAmount = parseFloat(amount);
@@ -1305,6 +1307,7 @@ router.post("/staff-claim", authMiddleware, upload.single("receipt"), async (req
 
     const staffId = req.user?._id || null;
     const staffName = req.user?.name || req.admin?.username || "Staff";
+    const wantPettyCashCut = paidFromPettyCashRequested === true || paidFromPettyCashRequested === "true";
 
     const claim = new Expense({
       title: String(title).trim(),
@@ -1320,8 +1323,9 @@ router.post("/staff-claim", authMiddleware, upload.single("receipt"), async (req
       source: "staff_claim",
       approvalStatus: "pending",
       reimbursementStatus: "pending",
-      receiptImage: `/uploads/expenses/${req.file.filename}`,
-      notes: String(notes || "").trim(),
+      paidFromPettyCashRequested: wantPettyCashCut,
+      receiptImage: req.file ? `/uploads/expenses/${req.file.filename}` : "",
+      notes: String(notes ?? remarks ?? "").trim(),
       officeId: req.user?.officeId || null,
       createdBy: staffId,
       createdByName: staffName,
@@ -1343,7 +1347,9 @@ router.post("/staff-claim", authMiddleware, upload.single("receipt"), async (req
 
     res.status(201).json({
       success: true,
-      message: "Company expense claim submitted with proof for Admin approval!",
+      message: req.file
+        ? "Company expense claim submitted with proof for Admin approval!"
+        : "Company expense claim submitted for Admin approval!",
       claim,
     });
   } catch (error) {
@@ -1395,26 +1401,83 @@ router.get("/staff-claim/pending", adminAuth, async (req, res) => {
 
 router.put("/staff-claim/:id/review", adminAuth, async (req, res) => {
   try {
-    const { action, reimbursementStatus, paymentMode, rejectionReason } = req.body;
-    if (!["approve", "reject"].includes(action)) {
-      return res.status(400).json({ success: false, message: "Action must be 'approve' or 'reject'" });
+    const { action, reimbursementStatus, paymentMode, rejectionReason, proofRequestNote } = req.body;
+    if (!["approve", "reject", "ask_proof"].includes(action)) {
+      return res.status(400).json({ success: false, message: "Action must be 'approve', 'reject', or 'ask_proof'" });
     }
 
     const claim = await Expense.findById(req.params.id);
     if (!claim) return res.status(404).json({ success: false, message: "Expense claim not found" });
 
-    claim.reviewedByName = req.admin?.username || req.user?.name || "Admin";
+    const reviewerName = req.admin?.username || req.user?.name || "Admin";
+    claim.reviewedByName = reviewerName;
     claim.reviewedAt = new Date();
+
+    if (action === "ask_proof") {
+      claim.proofRequested = true;
+      claim.proofRequestNote = String(proofRequestNote || "Please upload receipt / bill proof").trim();
+      claim.proofRequestedAt = new Date();
+      claim.proofRequestedByName = reviewerName;
+
+      await claim.save();
+
+      const io = req.app.get("socketio");
+      if (io) {
+        io.emit("staff_expense_updated", {
+          claimId: claim._id,
+          staffId: claim.staffId,
+          proofRequested: true,
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: `Bill proof requested from ${claim.staffName || "staff"}!`,
+        claim,
+      });
+    }
 
     if (action === "approve") {
       claim.approvalStatus = "approved";
-      const reimb = reimbursementStatus === "paid" ? "paid" : "pending";
+      claim.proofRequested = false;
+      const reimb =
+        reimbursementStatus === "cut_from_petty_cash"
+          ? "cut_from_petty_cash"
+          : reimbursementStatus === "paid"
+            ? "paid"
+            : "pending";
       claim.reimbursementStatus = reimb;
-      claim.paymentStatus = reimb === "paid" ? "Paid" : "Pending";
+      claim.paymentStatus = reimb === "paid" || reimb === "cut_from_petty_cash" ? "Paid" : "Pending";
       if (paymentMode) claim.paymentMode = paymentMode;
       claim.rejectionReason = "";
+
+      if (reimb === "cut_from_petty_cash" && !claim.pettyCashDeducted) {
+        if (!claim.staffId) {
+          return res.status(400).json({
+            success: false,
+            message: "Cannot cut from petty cash because no staff member is linked to this claim",
+          });
+        }
+        const deductionEntry = await PettyCashEntry.create({
+          staffId: claim.staffId,
+          staffName: claim.staffName || "Staff",
+          type: "expense_deduction",
+          direction: "out",
+          amount: Number(claim.amount) || 0,
+          sourceType: "Expense Deduction",
+          receivedFrom: `${claim.category}: ${claim.title}`,
+          expenseId: claim._id,
+          date: claim.date || new Date(),
+          notes: claim.notes ? `Approved claim cut from petty cash (${claim.notes})` : "Approved claim cut from petty cash",
+          recordedBy: req.admin?._id || req.user?._id || null,
+          recordedByName: reviewerName,
+        });
+        claim.pettyCashDeducted = true;
+        claim.pettyCashEntryId = deductionEntry._id;
+      }
     } else {
       claim.approvalStatus = "rejected";
+      claim.proofRequested = false;
       claim.reimbursementStatus = "not_applicable";
       claim.rejectionReason = String(rejectionReason || "").trim();
     }
@@ -1424,16 +1487,343 @@ router.put("/staff-claim/:id/review", adminAuth, async (req, res) => {
     const io = req.app.get("socketio");
     if (io) {
       io.emit("staff_expense_updated", { claimId: claim._id, approvalStatus: claim.approvalStatus });
+      if (claim.reimbursementStatus === "cut_from_petty_cash") {
+        io.emit("petty_cash_updated", { staffId: claim.staffId });
+      }
     }
 
     res.json({
       success: true,
-      message: action === "approve" ? "Staff expense approved & included in Expense Tracker!" : "Staff expense claim rejected",
+      message:
+        action === "approve"
+          ? claim.reimbursementStatus === "cut_from_petty_cash"
+            ? "Expense approved & cut from staff Petty Cash balance!"
+            : "Staff expense approved & included in Expense Tracker!"
+          : "Staff expense claim rejected",
       claim,
     });
   } catch (error) {
     console.error("Review staff claim error:", error);
     res.status(500).json({ success: false, message: "Failed to review staff expense claim" });
+  }
+});
+
+// Staff uploads receipt / bill proof (especially when Admin clicked Ask Proof)
+router.post("/staff-claim/:id/upload-proof", authMiddleware, upload.single("receipt"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Please select a receipt / bill photo or PDF" });
+    }
+
+    const claim = await Expense.findById(req.params.id);
+    if (!claim) return res.status(404).json({ success: false, message: "Expense claim not found" });
+
+    const role = String(req.user?.role || req.admin?.role || "staff").toLowerCase();
+    const isAdminUser = Boolean(req.admin) || ["admin", "main_admin", "office_admin"].includes(role);
+    const uid = String(req.user?._id || "");
+    const isOwner =
+      (claim.staffId && String(claim.staffId) === uid) ||
+      (claim.createdBy && String(claim.createdBy) === uid);
+
+    if (!isAdminUser && !isOwner) {
+      return res.status(403).json({ success: false, message: "You can only upload proof for your own expense claims" });
+    }
+
+    claim.receiptImage = `/uploads/expenses/${req.file.filename}`;
+    claim.proofRequested = false;
+    claim.proofRequestNote = "";
+    await claim.save();
+
+    const io = req.app.get("socketio");
+    if (io) {
+      io.emit("staff_expense_updated", { claimId: claim._id, proofUploaded: true });
+    }
+
+    res.json({
+      success: true,
+      message: "Bill proof uploaded! Sent to Admin for verification.",
+      claim,
+    });
+  } catch (error) {
+    console.error("Upload claim proof error:", error);
+    res.status(500).json({ success: false, message: error.message || "Failed to upload bill proof" });
+  }
+});
+
+// ============================================================
+// STAFF PETTY CASH WALLET (Company Cash Received & Reconciliation)
+// ============================================================
+function summarizePettyCashEntries(entries = []) {
+  let totalReceived = 0;
+  let totalExpensesDeducted = 0;
+  let totalSettledToCompany = 0;
+  let totalAdjustments = 0;
+
+  entries.forEach((e) => {
+    const amt = Number(e.amount) || 0;
+    if (e.type === "cash_received") {
+      totalReceived += amt;
+    } else if (e.type === "expense_deduction") {
+      totalExpensesDeducted += amt;
+    } else if (e.type === "settled_to_company") {
+      totalSettledToCompany += amt;
+    } else if (e.type === "admin_adjustment") {
+      totalAdjustments += e.direction === "out" ? -amt : amt;
+    }
+  });
+
+  const rawBalance = Math.round((totalReceived - totalExpensesDeducted - totalSettledToCompany + totalAdjustments) * 100) / 100;
+  return {
+    totalReceived: Math.round(totalReceived * 100) / 100,
+    totalExpensesDeducted: Math.round(totalExpensesDeducted * 100) / 100,
+    totalSettledToCompany: Math.round(totalSettledToCompany * 100) / 100,
+    totalAdjustments: Math.round(totalAdjustments * 100) / 100,
+    rawBalance,
+    collectableBalance: Math.max(0, rawBalance),
+    companyOwesStaff: Math.max(0, -rawBalance),
+  };
+}
+
+router.get("/petty-cash/my", authMiddleware, async (req, res) => {
+  try {
+    const uid = req.user?._id;
+    if (!uid) {
+      return res.json({
+        success: true,
+        summary: summarizePettyCashEntries([]),
+        entries: [],
+      });
+    }
+    const entries = await PettyCashEntry.find({ staffId: uid })
+      .sort({ date: -1, createdAt: -1 })
+      .lean();
+    res.json({
+      success: true,
+      summary: summarizePettyCashEntries(entries),
+      entries,
+    });
+  } catch (error) {
+    console.error("Petty cash my fetch error:", error);
+    res.status(500).json({ success: false, message: "Failed to load your petty cash wallet" });
+  }
+});
+
+router.get("/petty-cash/summary", adminAuth, async (req, res) => {
+  try {
+    const { staffId } = req.query;
+    const [allUsers, allEntries] = await Promise.all([
+      User.find({ isActive: { $ne: false } }).select("name role phone").lean(),
+      PettyCashEntry.find({}).sort({ date: -1, createdAt: -1 }).lean(),
+    ]);
+
+    const userMap = new Map(allUsers.map((u) => [String(u._id), u]));
+    const byStaff = new Map();
+
+    allEntries.forEach((e) => {
+      const sid = String(e.staffId);
+      if (!byStaff.has(sid)) {
+        const u = userMap.get(sid);
+        byStaff.set(sid, {
+          staffId: sid,
+          staffName: u?.name || e.staffName || "Staff",
+          staffRole: u?.role || "staff",
+          staffPhone: u?.phone || "",
+          entries: [],
+          lastEntryAt: e.date || e.createdAt,
+        });
+      }
+      byStaff.get(sid).entries.push(e);
+    });
+
+    const staffSummaries = Array.from(byStaff.values())
+      .map((item) => {
+        const stats = summarizePettyCashEntries(item.entries);
+        return {
+          staffId: item.staffId,
+          staffName: item.staffName,
+          staffRole: item.staffRole,
+          staffPhone: item.staffPhone,
+          entryCount: item.entries.length,
+          lastEntryAt: item.lastEntryAt,
+          ...stats,
+        };
+      })
+      .sort((a, b) => b.collectableBalance - a.collectableBalance);
+
+    const teamTotals = staffSummaries.reduce(
+      (acc, s) => ({
+        totalReceivedAll: acc.totalReceivedAll + s.totalReceived,
+        totalDeductedAll: acc.totalDeductedAll + s.totalExpensesDeducted,
+        totalSettledAll: acc.totalSettledAll + s.totalSettledToCompany,
+        totalCollectableFromTeam: acc.totalCollectableFromTeam + s.collectableBalance,
+        staffWithDueCount: acc.staffWithDueCount + (s.collectableBalance > 0 ? 1 : 0),
+      }),
+      {
+        totalReceivedAll: 0,
+        totalDeductedAll: 0,
+        totalSettledAll: 0,
+        totalCollectableFromTeam: 0,
+        staffWithDueCount: 0,
+      }
+    );
+
+    const filteredEntries = staffId && staffId !== "all"
+      ? allEntries.filter((e) => String(e.staffId) === String(staffId))
+      : allEntries;
+
+    res.json({
+      success: true,
+      teamTotals,
+      staffSummaries,
+      entries: filteredEntries.slice(0, 200),
+    });
+  } catch (error) {
+    console.error("Petty cash summary error:", error);
+    res.status(500).json({ success: false, message: "Failed to load petty cash summary" });
+  }
+});
+
+router.post("/petty-cash", authMiddleware, async (req, res) => {
+  try {
+    const role = String(req.user?.role || req.admin?.role || "staff").toLowerCase();
+    const isAdminUser = Boolean(req.admin) || ["admin", "main_admin", "office_admin"].includes(role);
+
+    const {
+      staffId: bodyStaffId,
+      type = "cash_received",
+      direction: bodyDirection,
+      amount,
+      sourceType = "COD",
+      receivedFrom = "",
+      bookingId = "",
+      date,
+      notes = "",
+    } = req.body;
+
+    const numAmount = parseFloat(amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ success: false, message: "Amount must be greater than 0" });
+    }
+
+    const targetStaffId = isAdminUser && bodyStaffId ? bodyStaffId : req.user?._id;
+    if (!targetStaffId) {
+      return res.status(400).json({ success: false, message: "Staff member is required" });
+    }
+
+    const allowedType = isAdminUser
+      ? ["cash_received", "settled_to_company", "admin_adjustment"].includes(type)
+        ? type
+        : "cash_received"
+      : "cash_received";
+
+    if (!isAdminUser && allowedType === "cash_received" && !String(receivedFrom || "").trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Please specify who you received this company amount from (e.g. Customer / Order / Admin)",
+      });
+    }
+
+    const staffDoc = await User.findById(targetStaffId).select("name").lean();
+    const resolvedStaffName = staffDoc?.name || req.user?.name || req.admin?.username || "Staff";
+    const actorName = req.user?.name || req.user?.username || req.admin?.username || "Admin";
+
+    let direction = "in";
+    if (allowedType === "settled_to_company" || allowedType === "expense_deduction") {
+      direction = "out";
+    } else if (allowedType === "admin_adjustment") {
+      direction = bodyDirection === "out" ? "out" : "in";
+    }
+
+    const resolvedSourceType =
+      allowedType === "settled_to_company"
+        ? "Collected by Company"
+        : isAdminUser && allowedType === "cash_received" && (!String(sourceType || "").trim() || sourceType === "Collected by Company")
+          ? "Admin Float"
+          : String(sourceType || "COD").trim();
+
+    const resolvedReceivedFrom =
+      allowedType === "settled_to_company" && !String(receivedFrom || "").trim()
+        ? `Collected by ${actorName}`
+        : isAdminUser && allowedType === "cash_received" && !String(receivedFrom || "").trim()
+          ? `Given by ${actorName} (Admin)`
+          : String(receivedFrom || "").trim();
+
+    const entry = await PettyCashEntry.create({
+      staffId: targetStaffId,
+      staffName: resolvedStaffName,
+      type: allowedType,
+      direction,
+      amount: Math.round(numAmount * 100) / 100,
+      sourceType: resolvedSourceType,
+      receivedFrom: resolvedReceivedFrom,
+      bookingId: String(bookingId || "").trim().toUpperCase(),
+      date: date ? new Date(date) : new Date(),
+      notes: String(notes || "").trim(),
+      recordedBy: req.admin?._id || req.user?._id || null,
+      recordedByName: actorName,
+    });
+
+    const io = req.app.get("socketio");
+    if (io) {
+      io.emit("petty_cash_updated", { staffId: targetStaffId, entryId: entry._id, type: entry.type });
+    }
+
+    res.status(201).json({
+      success: true,
+      message:
+        allowedType === "settled_to_company"
+          ? `Collected ₹${entry.amount} from ${resolvedStaffName} and settled Petty Cash!`
+          : isAdminUser && allowedType === "cash_received"
+            ? `Gave ₹${entry.amount} directly to ${resolvedStaffName}'s Petty Cash Wallet!`
+            : `Added ₹${entry.amount} to ${resolvedStaffName}'s Petty Cash Wallet!`,
+      entry,
+    });
+  } catch (error) {
+    console.error("Petty cash create error:", error);
+    res.status(500).json({ success: false, message: error.message || "Failed to save petty cash entry" });
+  }
+});
+
+router.delete("/petty-cash/:id", authMiddleware, async (req, res) => {
+  try {
+    const role = String(req.user?.role || req.admin?.role || "staff").toLowerCase();
+    const isAdminUser = Boolean(req.admin) || ["admin", "main_admin", "office_admin"].includes(role);
+
+    const entry = await PettyCashEntry.findById(req.params.id);
+    if (!entry) return res.status(404).json({ success: false, message: "Petty cash entry not found" });
+
+    if (!isAdminUser) {
+      if (String(entry.staffId) !== String(req.user?._id) || entry.type !== "cash_received") {
+        return res.status(403).json({ success: false, message: "Only Admin can delete deductions or other staff records" });
+      }
+    }
+
+    // If deleting an expense deduction entry, restore claim back to pending reimbursement
+    if (entry.expenseId) {
+      await Expense.updateOne(
+        { _id: entry.expenseId },
+        {
+          $set: {
+            pettyCashDeducted: false,
+            pettyCashEntryId: null,
+            reimbursementStatus: "pending",
+            paymentStatus: "Pending",
+          },
+        }
+      );
+    }
+
+    await entry.deleteOne();
+
+    const io = req.app.get("socketio");
+    if (io) {
+      io.emit("petty_cash_updated", { staffId: entry.staffId });
+    }
+
+    res.json({ success: true, message: "Petty cash entry deleted" });
+  } catch (error) {
+    console.error("Delete petty cash error:", error);
+    res.status(500).json({ success: false, message: "Failed to delete petty cash entry" });
   }
 });
 
@@ -1501,17 +1891,50 @@ router.put("/:id", authMiddleware, upload.single("receipt"), async (req, res) =>
 router.delete("/:id", authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
-    const expense = await Expense.findByIdAndDelete(id);
+    const role = String(req.user?.role || req.admin?.role || "staff").toLowerCase();
+    const isAdminUser = Boolean(req.admin) || ["admin", "main_admin", "office_admin"].includes(role);
 
+    const expense = await Expense.findById(id);
     if (!expense) {
       return res.status(404).json({ success: false, message: "Expense not found" });
     }
+
+    if (!isAdminUser) {
+      const uid = String(req.user?._id || "");
+      const isOwner =
+        (expense.staffId && String(expense.staffId) === uid) ||
+        (expense.createdBy && String(expense.createdBy) === uid);
+      if (!isOwner) {
+        return res.status(403).json({ success: false, message: "You can only delete your own expense claims" });
+      }
+      if (expense.approvalStatus === "approved") {
+        return res.status(400).json({
+          success: false,
+          message: "Approved expenses cannot be deleted. Contact Admin to reverse it.",
+        });
+      }
+    }
+
+    // If an admin deletes an expense that was cut from petty cash, remove the linked petty cash deduction
+    if (expense.pettyCashEntryId) {
+      await PettyCashEntry.findByIdAndDelete(expense.pettyCashEntryId);
+    }
+
+    await expense.deleteOne();
 
     // Attempt to remove receipt file if exists
     if (expense.receiptImage) {
       const filePath = path.join(__dirname, "..", expense.receiptImage);
       if (fs.existsSync(filePath)) {
         fs.unlinkSync(filePath);
+      }
+    }
+
+    const io = req.app.get("socketio");
+    if (io && expense.source === "staff_claim") {
+      io.emit("staff_expense_updated", { claimId: expense._id, deleted: true });
+      if (expense.pettyCashEntryId) {
+        io.emit("petty_cash_updated", { staffId: expense.staffId });
       }
     }
 

@@ -98,8 +98,21 @@ const expenseSchema = new mongoose.Schema(
     },
     reimbursementStatus: {
       type: String,
-      enum: ["not_applicable", "pending", "paid"],
+      enum: ["not_applicable", "pending", "paid", "cut_from_petty_cash"],
       default: "not_applicable"
+    },
+    pettyCashDeducted: {
+      type: Boolean,
+      default: false
+    },
+    paidFromPettyCashRequested: {
+      type: Boolean,
+      default: false
+    },
+    pettyCashEntryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PettyCashEntry",
+      default: null
     },
     reviewedByName: {
       type: String,
@@ -120,6 +133,23 @@ const expenseSchema = new mongoose.Schema(
       default: null
     },
     receiptImage: {
+      type: String,
+      default: ""
+    },
+    proofRequested: {
+      type: Boolean,
+      default: false
+    },
+    proofRequestNote: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    proofRequestedAt: {
+      type: Date,
+      default: null
+    },
+    proofRequestedByName: {
       type: String,
       default: ""
     },

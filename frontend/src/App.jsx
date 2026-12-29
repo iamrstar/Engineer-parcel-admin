@@ -314,6 +314,16 @@ function App() {
             }
           />
           <Route
+            path="/petty-cash"
+            element={
+              <ProtectedRoute>
+                <Layout>
+                  <ExpenseTracker defaultTab="petty-cash" />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/rider-fuel"
             element={
               <ProtectedRoute>

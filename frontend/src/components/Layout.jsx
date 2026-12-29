@@ -516,7 +516,8 @@ const Layout = ({ children }) => {
     { name: "User Management", href: "/user-management", icon: Users, keywords: "staff employees users roles salary permissions" },
     { name: "Payroll & Salary", href: "/payroll", icon: Wallet, keywords: "salary payslip payroll wages monthly" },
     { name: isAdmin ? "Rider Fuel & KM" : "My Fuel & KM", href: "/rider-fuel", icon: Fuel, badge: isAdmin ? pendingFuelLogsCount : undefined, keywords: "rider fuel km kilometer odometer petrol diesel two four wheeler allowance" },
-    { name: isAdmin ? "Expense Tracker" : "Submit Expense", href: "/expense-tracker", icon: Receipt, badge: isAdmin ? pendingExpenseClaimsCount : undefined, keywords: "expenses rent electricity fuel travel reimbursement dilution profit margin ceo" },
+    { name: isAdmin ? "Expense Tracker" : "Submit Expense", href: "/expense-tracker", icon: Receipt, badge: isAdmin ? pendingExpenseClaimsCount : undefined, keywords: "expenses submit claim rent electricity fuel travel reimbursement dilution profit margin ceo" },
+    { name: "Petty Cash Wallet", href: "/petty-cash", icon: Wallet, keywords: "petty cash wallet cod cash received collect balance staff float" },
     { name: "Corporate Partners", href: "/partners", icon: Building, keywords: "b2b partner api key mou vendor client" },
     { name: "Invoice Builder", href: "/invoice-builder", icon: Receipt, keywords: "invoice billing gst pdf receipt" },
     { name: "Quotation Builder", href: "/quotation-builder", icon: Calculator, keywords: "quote quotation estimate price rate" },
@@ -530,7 +531,7 @@ const Layout = ({ children }) => {
   const defaultStaffAllowed = [
     "Dashboard", "Booking", "E-Docket", "Pincodes", "Create Order",
     "Corporate Partners", "Partner Management", "Invoice Builder", "Quotation Builder", "Communication", "Staff Tasks", "Tasks Management", "Manage Queries",
-    "Courier Dockets", "Docket Management", "Leads", "Performance", "EP Wallet", "Submit Expense", "Expense Tracker", "Rider Fuel & KM", "My Fuel & KM"
+    "Courier Dockets", "Docket Management", "Leads", "Performance", "EP Wallet", "Submit Expense", "Petty Cash Wallet", "Expense Tracker", "Rider Fuel & KM", "My Fuel & KM"
   ];
 
   const navigation = isAdmin
@@ -538,7 +539,17 @@ const Layout = ({ children }) => {
     : allNavigation.filter(item => {
       if (user?.permissions && Array.isArray(user.permissions) && user.permissions.length > 0) {
         if (user.permissions.includes("ALL")) return true;
-        if (item.name === "Manage Queries" || item.name === "EP Wallet" || item.name === "Submit Expense" || item.name === "Expense Tracker" || item.name === "Rider Fuel & KM" || item.name === "My Fuel & KM") return true;
+        if (
+          item.name === "Manage Queries" ||
+          item.name === "EP Wallet" ||
+          item.name === "Submit Expense" ||
+          item.name === "Petty Cash Wallet" ||
+          item.name === "Expense Tracker" ||
+          item.name === "Rider Fuel & KM" ||
+          item.name === "My Fuel & KM" ||
+          item.href === "/expense-tracker" ||
+          item.href === "/petty-cash"
+        ) return true;
         return user.permissions.includes(item.name) ||
           user.permissions.includes(item.name.replace("My ", "Staff ")) ||
           (item.name === "Corporate Partners" && user.permissions.includes("Partner Management")) ||
