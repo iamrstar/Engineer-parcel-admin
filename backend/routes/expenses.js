@@ -370,7 +370,7 @@ router.get("/pnl-analytics", authMiddleware, async (req, res) => {
         cashCollected,
         pendingCollection: Math.max(0, grossRevenue - cashCollected),
         totalBookings: bStats.totalBookings,
-        
+
         // Direct Costs
         directCosts: {
           courierCost: Math.round(bStats.courierCost),

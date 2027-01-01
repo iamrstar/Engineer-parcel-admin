@@ -19,7 +19,12 @@ import {
   Hash,
   FileCheck,
   Eye,
-  Columns
+  Columns,
+  Save,
+  FolderOpen,
+  FilePlus2,
+  X,
+  Clock
 } from "lucide-react";
 import {
   COMPANY_PROFILES,
@@ -40,6 +45,32 @@ export default function QuotationBuilder() {
   const [isAutoFit, setIsAutoFit] = useState(true);
   const [viewMode, setViewMode] = useState("split"); // "split" | "preview"
   const previewContainerRef = useRef(null);
+
+  // Saved quotations management (multiple saved quotes supported)
+  const [activeQuotationId, setActiveQuotationId] = useState(null);
+  const [activeQuotationStatus, setActiveQuotationStatus] = useState("Draft");
+  const [savedQuotations, setSavedQuotations] = useState([]);
+  const [loadingSaved, setLoadingSaved] = useState(false);
+  const [savingQuote, setSavingQuote] = useState(false);
+  const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [savedSearch, setSavedSearch] = useState("");
+  const [savedStatusFilter, setSavedStatusFilter] = useState("all");
+  const loadedQuoteNumberRef = useRef("");
+
+  const generateFreshQuoteNumber = () => {
+    const today = new Date();
+    const curYear = today.getFullYear();
+    const fy = today.getMonth() >= 2
+      ? `${String(curYear).slice(2)}-${String(curYear + 1).slice(2)}`
+      : `${String(curYear - 1).slice(2)}-${String(curYear).slice(2)}`;
+    const randomSeq = String(Math.floor(1000 + Math.random() * 9000));
+    return `QUO/${fy}/EP-${randomSeq}`;
+  };
+
+  const authHeaders = () => {
+    const token = localStorage.getItem("adminToken") || localStorage.getItem("token");
+    return { Authorization: `Bearer ${token}` };
+  };
 
   // Auto-fit dynamic scale listener
   useEffect(() => {
@@ -116,17 +147,206 @@ export default function QuotationBuilder() {
       insurancePercent: 0,
       insuranceGoodsValue: 0,
       otherCharges: 0,
+      includeStamp: true,
       terms: "1. 50% advance upon packing commencement, balance 50% upon safe door delivery.\n2. Specialized 3-layer bubble & corrugated packing included for furniture and fragile articles.\n3. Quotation valid for 15 days from issue date.\n4. Subject to Dhanbad jurisdiction."
     };
   });
 
-  // Auto-import if bookingId passed in URL
+  // Auto-import if bookingId or quoteId passed in URL, and load saved quotations list
   useEffect(() => {
+    fetchSavedQuotations();
+    const qId = searchParams.get("quoteId");
     const bId = searchParams.get("bookingId");
-    if (bId) {
+    if (qId) {
+      handleLoadSavedById(qId);
+    } else if (bId) {
       handleImportBooking(bId);
     }
   }, []);
+
+  const fetchSavedQuotations = async () => {
+    try {
+      setLoadingSaved(true);
+      const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/quotations`, {
+        headers: authHeaders(),
+      });
+      if (res.data?.success) {
+        setSavedQuotations(res.data.quotations || []);
+      }
+    } catch (err) {
+      console.error("Failed to fetch saved quotations:", err);
+    } finally {
+      setLoadingSaved(false);
+    }
+  };
+
+  const applySavedQuotationToEditor = (q, { asNewCopy = false } = {}) => {
+    if (!q) return;
+    const loadedNo = q.config?.quotationNumber || q.quotationNumber || generateFreshQuoteNumber();
+    const nextQuoteNo = asNewCopy ? generateFreshQuoteNumber() : loadedNo;
+
+    setCustomer({
+      name: q.customer?.name || "",
+      phone: q.customer?.phone || "",
+      email: q.customer?.email || "",
+      originCity: q.customer?.originCity || "Dhanbad",
+      originAddress: q.customer?.originAddress || "",
+      originFloor: q.customer?.originFloor || "Ground",
+      originLift: q.customer?.originLift || "Yes",
+      destinationCity: q.customer?.destinationCity || "Bangalore",
+      destinationAddress: q.customer?.destinationAddress || "",
+      destinationFloor: q.customer?.destinationFloor || "1st Floor",
+      destinationLift: q.customer?.destinationLift || "Yes",
+      moveScope: q.customer?.moveScope || "Custom Estimate",
+    });
+
+    setConfig((prev) => ({
+      ...prev,
+      ...(q.config || {}),
+      quotationNumber: nextQuoteNo,
+      includeStamp: q.config?.includeStamp !== false,
+    }));
+
+    setItems(
+      Array.isArray(q.items)
+        ? q.items.map((it, idx) => ({
+            id: it.id || String(Date.now() + idx),
+            name: it.name || "",
+            category: it.category || "General",
+            qty: Number(it.qty) || 1,
+            unit: it.unit || "Nos",
+            rate: Number(it.rate) || 0,
+            amount: Number(it.amount) || 0,
+          }))
+        : []
+    );
+
+    setLookupBookingId(q.lookupBookingId || "");
+
+    if (asNewCopy) {
+      setActiveQuotationId(null);
+      setActiveQuotationStatus("Draft");
+      loadedQuoteNumberRef.current = "";
+      toast.success(`Duplicated as new draft ${nextQuoteNo} — click Save to store it`);
+    } else {
+      setActiveQuotationId(q._id);
+      setActiveQuotationStatus(q.status || "Draft");
+      loadedQuoteNumberRef.current = loadedNo;
+      toast.success(`Loaded saved quotation ${loadedNo}`);
+    }
+    setShowSavedDrawer(false);
+  };
+
+  const handleLoadSavedById = async (id) => {
+    try {
+      const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/quotations/${id}`, {
+        headers: authHeaders(),
+      });
+      if (res.data?.success && res.data.quotation) {
+        applySavedQuotationToEditor(res.data.quotation);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to load saved quotation");
+    }
+  };
+
+  const handleSaveQuotation = async ({ saveAsNew = false } = {}) => {
+    try {
+      setSavingQuote(true);
+      let effectiveQuoteNo = (config.quotationNumber || "").trim();
+      if (!effectiveQuoteNo) {
+        effectiveQuoteNo = generateFreshQuoteNumber();
+      }
+      if (saveAsNew && activeQuotationId && effectiveQuoteNo === loadedQuoteNumberRef.current) {
+        effectiveQuoteNo = generateFreshQuoteNumber();
+      }
+
+      const payloadConfig = {
+        ...config,
+        quotationNumber: effectiveQuoteNo,
+      };
+
+      const payload = {
+        customer,
+        config: payloadConfig,
+        items,
+        lookupBookingId,
+        status: saveAsNew ? "Draft" : activeQuotationStatus || "Draft",
+      };
+
+      const isUpdating = Boolean(activeQuotationId) && !saveAsNew;
+      const res = isUpdating
+        ? await axios.put(
+            `${import.meta.env.VITE_API_URL}/api/quotations/${activeQuotationId}`,
+            payload,
+            { headers: authHeaders() }
+          )
+        : await axios.post(
+            `${import.meta.env.VITE_API_URL}/api/quotations`,
+            payload,
+            { headers: authHeaders() }
+          );
+
+      if (res.data?.success && res.data.quotation) {
+        const saved = res.data.quotation;
+        setActiveQuotationId(saved._id);
+        setActiveQuotationStatus(saved.status || "Draft");
+        loadedQuoteNumberRef.current = saved.quotationNumber;
+        setConfig((prev) => ({ ...prev, quotationNumber: saved.quotationNumber }));
+        toast.success(
+          isUpdating
+            ? `Updated saved quotation ${saved.quotationNumber}`
+            : `Saved new quotation ${saved.quotationNumber}`
+        );
+        await fetchSavedQuotations();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to save quotation");
+    } finally {
+      setSavingQuote(false);
+    }
+  };
+
+  const handleUpdateSavedStatus = async (quoteId, newStatus) => {
+    try {
+      const res = await axios.put(
+        `${import.meta.env.VITE_API_URL}/api/quotations/${quoteId}`,
+        { status: newStatus },
+        { headers: authHeaders() }
+      );
+      if (res.data?.success) {
+        setSavedQuotations((prev) =>
+          prev.map((q) => (q._id === quoteId ? { ...q, status: newStatus } : q))
+        );
+        if (activeQuotationId === quoteId) {
+          setActiveQuotationStatus(newStatus);
+        }
+        toast.success(`Status updated to ${newStatus}`);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update status");
+    }
+  };
+
+  const handleDeleteSavedQuotation = async (quoteId, quoteNo) => {
+    if (!window.confirm(`Delete saved quotation ${quoteNo || ""}?`)) return;
+    try {
+      const res = await axios.delete(`${import.meta.env.VITE_API_URL}/api/quotations/${quoteId}`, {
+        headers: authHeaders(),
+      });
+      if (res.data?.success) {
+        setSavedQuotations((prev) => prev.filter((q) => q._id !== quoteId));
+        if (activeQuotationId === quoteId) {
+          setActiveQuotationId(null);
+          setActiveQuotationStatus("Draft");
+          loadedQuoteNumberRef.current = "";
+        }
+        toast.success(res.data.message || "Saved quotation deleted");
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete quotation");
+    }
+  };
 
   const handleImportBooking = async (idToSearch) => {
     const queryId = (idToSearch || lookupBookingId || "").trim();
@@ -295,44 +515,85 @@ export default function QuotationBuilder() {
   };
 
   const handleDownloadPDF = async () => {
-    const element = document.getElementById("quotation-printable");
-    if (!element) {
+    const container = document.getElementById("quotation-printable");
+    if (!container) {
       toast.error("Quotation printable view not found");
       return;
     }
+    const pageElements = Array.from(container.querySelectorAll(".quotation-a4-page"));
+    if (pageElements.length === 0) {
+      toast.error("No quotation pages found to export");
+      return;
+    }
+    let offscreenHost = null;
     try {
       setIsGeneratingPdf(true);
       toast.loading("Generating High-Resolution Quotation PDF...", { id: "quote-pdf" });
 
-      const prevTransform = element.style.transform;
-      element.style.transform = "none";
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
 
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-        windowWidth: 1200
-      });
+      // Render clones inside an unscaled, unscrolled 800px host so Split View zoom/scroll never cuts items
+      offscreenHost = document.createElement("div");
+      offscreenHost.style.position = "fixed";
+      offscreenHost.style.left = "-10000px";
+      offscreenHost.style.top = "0";
+      offscreenHost.style.width = "800px";
+      offscreenHost.style.background = "#ffffff";
+      offscreenHost.style.zIndex = "-1";
+      offscreenHost.style.pointerEvents = "none";
+      document.body.appendChild(offscreenHost);
 
-      element.style.transform = prevTransform;
-
-      const imgData = canvas.toDataURL("image/png");
       const pdf = new jsPDF("p", "mm", "a4");
-      const imgWidth = 210;
-      const pageHeight = 297;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      let heightLeft = imgHeight;
-      let position = 0;
+      for (let i = 0; i < pageElements.length; i++) {
+        if (i > 0) pdf.addPage();
+        offscreenHost.innerHTML = "";
+        const clonedPage = pageElements[i].cloneNode(true);
+        clonedPage.style.transform = "none";
+        clonedPage.style.margin = "0";
+        clonedPage.style.boxShadow = "none";
+        clonedPage.style.border = "none";
+        clonedPage.style.borderRadius = "0";
+        clonedPage.style.width = "800px";
+        offscreenHost.appendChild(clonedPage);
 
-      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
+        const imgs = Array.from(clonedPage.querySelectorAll("img"));
+        await Promise.all(
+          imgs.map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise((resolve) => {
+                  img.onload = resolve;
+                  img.onerror = resolve;
+                })
+          )
+        );
 
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
+        const nodeH = Math.max(1131, clonedPage.scrollHeight || 1131);
+        const canvas = await html2canvas(clonedPage, {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          backgroundColor: "#ffffff",
+          width: 800,
+          height: nodeH,
+          scrollX: 0,
+          scrollY: 0,
+          x: 0,
+          y: 0,
+          windowWidth: 1200,
+        });
+        const imgData = canvas.toDataURL("image/png");
+        const renderedH = (canvas.height * 210) / canvas.width;
+        if (renderedH <= 298) {
+          pdf.addImage(imgData, "PNG", 0, 0, 210, 297);
+        } else {
+          // Fit proportionally centered on A4 if extreme custom text exceeds 1131px
+          const scaleW = (297 / renderedH) * 210;
+          const xOffset = (210 - scaleW) / 2;
+          pdf.addImage(imgData, "PNG", xOffset, 0, scaleW, 297);
+        }
       }
 
       const cleanNum = (config.quotationNumber || "QUO").replace(/[\/\\?%*:|"<>]/g, "-");
@@ -345,6 +606,9 @@ export default function QuotationBuilder() {
       toast.error("Error creating PDF, launching print view...", { id: "quote-pdf" });
       window.print();
     } finally {
+      if (offscreenHost && offscreenHost.parentNode) {
+        offscreenHost.parentNode.removeChild(offscreenHost);
+      }
       setIsGeneratingPdf(false);
     }
   };
@@ -405,9 +669,20 @@ Quote Valid Till: ${config.validUntil}`;
   };
 
   const handleReset = () => {
+    const nextQuoteNo = generateFreshQuoteNumber();
+    setActiveQuotationId(null);
+    setActiveQuotationStatus("Draft");
+    loadedQuoteNumberRef.current = "";
     handleApplyMoveBundle("2BHK");
+    setConfig((prev) => ({
+      ...prev,
+      quotationNumber: nextQuoteNo,
+      quoteDate: new Date().toISOString().substring(0, 10),
+      validUntil: new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10),
+      moveDate: new Date(Date.now() + 3 * 86400000).toISOString().substring(0, 10),
+    }));
     setLookupBookingId("");
-    toast.success("Reset to 2 BHK standard shifting quote");
+    toast.success(`Started fresh quotation draft ${nextQuoteNo}`);
   };
 
   // Calculations
@@ -427,6 +702,121 @@ Quote Valid Till: ${config.validUntil}`;
   const quoteGrandTotal = Math.round((netTaxable + gstAmount) * 100) / 100;
   const totalArticlesCount = items.reduce((sum, item) => sum + (parseFloat(item.qty) || 0), 0);
 
+  // Fill each A4 page to capacity before opening the next page (keep on 1 page whenever items + summary fit)
+  const quotationPages = (() => {
+    const INNER_PAGE_H = 1091; // 1131px total - 40px vertical padding (py-5)
+    const BOTTOM_BAR_H = 26;
+    const TABLE_HEAD_H = 38; // thead height + mb-3
+
+    const originLines = customer.originAddress ? Math.max(1, Math.ceil(customer.originAddress.length / 38)) : 0;
+    const destLines = customer.destinationAddress ? Math.max(1, Math.ceil(customer.destinationAddress.length / 38)) : 0;
+    const page1HeaderAndRouteH = 128 + 150 + (originLines + destLines) * 15;
+    const contHeaderH = 62;
+
+    const chargeRowCount =
+      1 + // Items subtotal
+      (packingCharge > 0 ? 1 : 0) +
+      (loadingCharge > 0 ? 1 : 0) +
+      (unloadingCharge > 0 ? 1 : 0) +
+      (insuranceCharge > 0 ? 1 : 0) +
+      (otherCharges > 0 ? 1 : 0) +
+      (discountAmount > 0 ? 1 : 0) +
+      1 + // Net taxable
+      (gstAmount > 0 ? 1 : 0);
+    const termsLines = Math.max(
+      4,
+      (config.terms || "")
+        .split("\n")
+        .reduce((acc, line) => acc + Math.max(1, Math.ceil(line.length / 54)), 0)
+    );
+    const totalsAndBankH = Math.max(185, 125 + chargeRowCount * 20);
+    const termsAndSignH = Math.max(140, 38 + termsLines * 14);
+    const summaryBlockH = totalsAndBankH + termsAndSignH + 22;
+
+    const estimateRowH = (item) => {
+      const nameLen = (item?.name || "").length;
+      const lines = Math.max(1, Math.ceil(nameLen / 44));
+      return lines > 1 ? 15 + lines * 14 : 29;
+    };
+
+    const page1ItemBudget = Math.max(180, INNER_PAGE_H - page1HeaderAndRouteH - TABLE_HEAD_H - BOTTOM_BAR_H - 12);
+    const contItemBudget = INNER_PAGE_H - contHeaderH - TABLE_HEAD_H - BOTTOM_BAR_H - 12;
+
+    if (items.length === 0) {
+      return [{ pageIndex: 0, items: [], startIdx: 0, showSummary: true }];
+    }
+
+    const indexedItems = items.map((item, idx) => ({ ...item, _globalIdx: idx }));
+
+    // 1. Keep everything on 1 A4 page when items + summary fit cleanly
+    const allItemsH = indexedItems.reduce((sum, it) => sum + estimateRowH(it), 0);
+    if (allItemsH + summaryBlockH <= page1ItemBudget) {
+      return [
+        {
+          pageIndex: 0,
+          items: indexedItems,
+          startIdx: 0,
+          usedTableH: TABLE_HEAD_H + allItemsH,
+          showSummary: true,
+        },
+      ];
+    }
+
+    // 2. Multi-page: FILL each page to its full height capacity before opening the next page
+    const pages = [];
+    let currentItems = [];
+    let currentUsedH = 0;
+    let currentBudget = page1ItemBudget;
+
+    for (let i = 0; i < indexedItems.length; i++) {
+      const item = indexedItems[i];
+      const rowH = estimateRowH(item);
+
+      if (currentItems.length > 0 && currentUsedH + rowH > currentBudget) {
+        pages.push({
+          pageIndex: pages.length,
+          items: currentItems,
+          startIdx: currentItems[0]._globalIdx,
+          usedTableH: TABLE_HEAD_H + currentUsedH,
+          showSummary: false,
+        });
+        currentItems = [item];
+        currentUsedH = rowH;
+        currentBudget = contItemBudget;
+      } else {
+        currentItems.push(item);
+        currentUsedH += rowH;
+      }
+    }
+
+    pages.push({
+      pageIndex: pages.length,
+      items: currentItems,
+      startIdx: currentItems[0]?._globalIdx ?? 0,
+      usedTableH: TABLE_HEAD_H + currentUsedH,
+      showSummary: false,
+    });
+
+    const lastPage = pages[pages.length - 1];
+    const lastPageHeaderH = lastPage.pageIndex === 0 ? page1HeaderAndRouteH : contHeaderH;
+    const remainingOnLast = INNER_PAGE_H - lastPageHeaderH - lastPage.usedTableH - BOTTOM_BAR_H - 10;
+
+    if (remainingOnLast >= summaryBlockH) {
+      lastPage.showSummary = true;
+    } else {
+      // Keep Page 1 / previous page completely filled; open the next page cleanly for Bank, Totals & Signatory
+      pages.push({
+        pageIndex: pages.length,
+        items: [],
+        startIdx: items.length,
+        usedTableH: 0,
+        showSummary: true,
+      });
+    }
+
+    return pages;
+  })();
+
   const filteredPresets = SHIFTING_PRESETS.filter(p => {
     const matchCat = presetFilter === "All" || p.category === presetFilter;
     const matchSearch = !presetSearch.trim() || p.name.toLowerCase().includes(presetSearch.toLowerCase());
@@ -436,28 +826,54 @@ Quote Valid Till: ${config.validUntil}`;
   return (
     <div className="min-h-screen bg-gray-100 dark:bg-[#121212]">
       <style>{`
+        @page {
+          size: A4 portrait;
+          margin: 0;
+        }
         @media print {
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: white !important;
+          }
           body * {
             visibility: hidden !important;
           }
           #quotation-printable, #quotation-printable * {
             visibility: visible !important;
           }
+          .quotation-scale-wrapper {
+            width: auto !important;
+            min-height: 0 !important;
+            height: auto !important;
+            margin: 0 !important;
+          }
           #quotation-printable {
-            position: fixed !important;
+            position: absolute !important;
             left: 0 !important;
             top: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
+            width: 210mm !important;
             transform: none !important;
             margin: 0 !important;
-            margin-bottom: 0 !important;
-            padding: 10mm 15mm !important;
+            padding: 0 !important;
+            gap: 0 !important;
+            background: white !important;
+          }
+          .quotation-a4-page {
+            width: 210mm !important;
+            height: 297mm !important;
+            margin: 0 !important;
             border: none !important;
+            border-radius: 0 !important;
             box-shadow: none !important;
             background: white !important;
             color: black !important;
-            z-index: 999999 !important;
+            page-break-after: always !important;
+            break-after: page !important;
+          }
+          .quotation-a4-page:last-child {
+            page-break-after: auto !important;
+            break-after: auto !important;
           }
           .no-print {
             display: none !important;
@@ -472,19 +888,65 @@ Quote Valid Till: ${config.validUntil}`;
             <Calculator className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-gray-900 dark:text-white flex items-center gap-2">
+            <h1 className="text-lg font-black text-gray-900 dark:text-white flex items-center gap-2 flex-wrap">
               <span>Quotation Builder</span>
               <span className="text-xs bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 px-2.5 py-0.5 rounded-full font-bold">
                 {customer.moveScope || "Custom Estimate"}
               </span>
+              {activeQuotationId ? (
+                <span className="text-[11px] bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-bold">
+                  Saved ({activeQuotationStatus})
+                </span>
+              ) : (
+                <span className="text-[11px] bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300 px-2.5 py-0.5 rounded-full font-semibold">
+                  Unsaved Draft
+                </span>
+              )}
             </h1>
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Create relocation & cargo estimates with 1-click bundles, item catalog, and live A4 preview
+              Create, save &amp; manage multiple relocation and cargo estimates with live A4 preview
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => handleSaveQuotation({ saveAsNew: false })}
+            disabled={savingQuote || items.length === 0}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
+            title={activeQuotationId ? "Update this saved quotation" : "Save this quotation"}
+          >
+            <Save className="h-4 w-4" />
+            <span>{savingQuote ? "Saving..." : activeQuotationId ? "Save Changes" : "Save Quotation"}</span>
+          </button>
+
+          {activeQuotationId && (
+            <button
+              type="button"
+              onClick={() => handleSaveQuotation({ saveAsNew: true })}
+              disabled={savingQuote || items.length === 0}
+              className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+              title="Save as a separate new quotation copy"
+            >
+              <FilePlus2 className="h-4 w-4" />
+              <span>Save as New</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowSavedDrawer(true);
+              fetchSavedQuotations();
+            }}
+            className="px-3 py-2 bg-white hover:bg-gray-50 dark:bg-[#242424] dark:hover:bg-[#2d2d2d] text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-white/15 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm"
+            title="View, open, duplicate, or manage all saved quotations"
+          >
+            <FolderOpen className="h-4 w-4 text-amber-600" />
+            <span>Saved Quotes ({savedQuotations.length})</span>
+          </button>
+
           {/* View Mode Toggle: Split View vs Full Preview */}
           <div className="flex items-center bg-gray-100 dark:bg-white/10 p-0.5 rounded-xl text-xs font-bold mr-1">
             <button
@@ -567,10 +1029,10 @@ Quote Valid Till: ${config.validUntil}`;
             type="button"
             onClick={handleReset}
             className="px-3 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-gray-700 dark:text-gray-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
-            title="Reset quotation"
+            title="Start a brand new quotation draft (keeps all saved quotations intact)"
           >
             <RotateCcw className="h-4 w-4" />
-            <span>Reset</span>
+            <span>{activeQuotationId ? "New Quote" : "Reset"}</span>
           </button>
         </div>
       </div>
@@ -1144,6 +1606,31 @@ Quote Valid Till: ${config.validUntil}`;
                 </select>
               </div>
             </div>
+
+            <div className="pt-2 border-t border-gray-100 dark:border-white/10 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer select-none">
+                <span className="font-bold text-gray-700 dark:text-gray-300">
+                  Attach Official Stamp &amp; Signature
+                </span>
+                <input
+                  type="checkbox"
+                  checked={config.includeStamp !== false}
+                  onChange={(e) => setConfig({ ...config, includeStamp: e.target.checked })}
+                  className="w-4 h-4 accent-amber-600 rounded"
+                />
+              </label>
+              <div>
+                <label className="block font-bold text-gray-600 dark:text-gray-400 mb-1">
+                  Terms &amp; Conditions
+                </label>
+                <textarea
+                  rows={3}
+                  value={config.terms}
+                  onChange={(e) => setConfig({ ...config, terms: e.target.value })}
+                  className="w-full px-2.5 py-1.5 bg-gray-50 dark:bg-[#282828] border border-gray-200 dark:border-white/10 rounded-lg text-[11px] text-gray-800 dark:text-gray-200 outline-none leading-relaxed"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1156,7 +1643,9 @@ Quote Valid Till: ${config.validUntil}`;
           <div className="w-full max-w-[800px] mb-3 flex items-center justify-between no-print px-1">
             <div className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400 font-medium">
               <FileCheck className="h-4 w-4 text-amber-600" />
-              <span>Live A4 Preview (Print & PDF Ready)</span>
+              <span>
+                Live A4 Preview • {quotationPages.length} {quotationPages.length === 1 ? "Page" : "Pages"} (Print &amp; PDF Ready)
+              </span>
             </div>
             <div className="flex items-center gap-1 bg-white dark:bg-[#1a1a1a] px-2.5 py-1 rounded-lg border border-gray-200 dark:border-white/10 text-xs shadow-sm">
               <span className="text-[10px] text-gray-400 font-bold uppercase mr-1">Zoom:</span>
@@ -1225,294 +1714,646 @@ Quote Valid Till: ${config.validUntil}`;
 
           {/* Scaled Wrapper: occupies exact transformed dimensions in document flow */}
           <div
-            className="transition-all duration-150 mx-auto min-w-0"
+            className="quotation-scale-wrapper transition-all duration-150 mx-auto min-w-0"
             style={{
               width: `${Math.round(800 * previewScale)}px`,
-              minHeight: `${Math.round(1120 * previewScale)}px`,
+              minHeight: `${Math.round((quotationPages.length * 1131 + Math.max(0, quotationPages.length - 1) * 24) * previewScale)}px`,
             }}
           >
             <div
               id="quotation-printable"
-              className="bg-white text-gray-900 shadow-2xl rounded-2xl w-[800px] p-6 sm:p-8 border border-gray-300 origin-top-left min-w-0"
+              className="flex flex-col gap-6 w-[800px] origin-top-left min-w-0"
               style={{
-                minHeight: "1100px",
                 transform: `scale(${previewScale})`,
                 transformOrigin: "top left",
               }}
             >
-            {/* Header with Company Logo */}
-            <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-5 border-b-2 border-amber-600">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3.5 min-w-0">
-                <img
-                  src="/logo.png"
-                  alt="Engineers Parcel"
-                  className="h-12 sm:h-14 w-auto max-w-[200px] object-contain shrink-0"
-                  onError={(e) => {
-                    e.target.style.display = 'none';
-                  }}
-                />
-                <div className="border-t sm:border-t-0 sm:border-l border-gray-200 pt-2 sm:pt-0 sm:pl-3.5 min-w-0">
-                  <h1 className="text-sm sm:text-base font-black text-gray-950 uppercase tracking-tight leading-snug break-words">
-                    {activeCompany.name}
-                  </h1>
-                  <p className="text-xs font-bold text-amber-600 tracking-wide mt-0.5">
-                    {activeCompany.tagline}
-                  </p>
-                  <p className="text-[11px] text-gray-600 mt-1 max-w-sm">
-                    {activeCompany.address}
-                  </p>
-                  <div className="text-[11px] text-gray-600 mt-0.5 flex flex-wrap gap-x-3">
-                    <span>Phone: <b>{activeCompany.phone}</b></span>
-                    <span>Email: <b>{activeCompany.email}</b></span>
+              {quotationPages.map((page) => {
+                const totalPages = quotationPages.length;
+                const isFirstPage = page.pageIndex === 0;
+                const isLastPage = page.pageIndex === totalPages - 1;
+
+                return (
+                  <div
+                    key={page.pageIndex}
+                    className="quotation-a4-page bg-white text-gray-900 shadow-2xl rounded-xl w-[800px] min-h-[1131px] px-7 py-5 border border-gray-300 flex flex-col justify-between box-border"
+                  >
+                    <div>
+                      {isFirstPage ? (
+                        <>
+                          {/* Header with Company Logo */}
+                          <div className="flex justify-between items-start gap-4 pb-3 border-b-2 border-amber-600">
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <img
+                                src="/logo.png"
+                                alt="Engineers Parcel"
+                                crossOrigin="anonymous"
+                                className="h-12 w-auto max-w-[180px] object-contain shrink-0"
+                                onError={(e) => {
+                                  e.target.style.display = "none";
+                                }}
+                              />
+                              <div className="border-l border-gray-200 pl-3.5 min-w-0">
+                                <h1 className="text-[15px] font-black text-gray-950 uppercase tracking-tight leading-snug">
+                                  {activeCompany.name}
+                                </h1>
+                                <p className="text-[11px] font-bold text-amber-600 tracking-wide mt-0.5 leading-snug">
+                                  {activeCompany.tagline}
+                                </p>
+                                <p className="text-[10.5px] text-gray-600 mt-1 max-w-[330px] leading-relaxed">
+                                  {activeCompany.address}
+                                </p>
+                                <div className="text-[10.5px] text-gray-600 mt-0.5 flex flex-wrap gap-x-3 leading-snug">
+                                  <span>Phone: <b className="text-gray-900 tabular-nums">{activeCompany.phone}</b></span>
+                                  <span>Email: <b className="text-gray-900">{activeCompany.email}</b></span>
+                                </div>
+                                <div className="text-[10.5px] text-gray-600 mt-0.5 flex flex-wrap gap-x-3 leading-snug">
+                                  <span>GSTIN: <b className="tabular-nums text-gray-900">{activeCompany.gstin}</b></span>
+                                  <span>CIN: <b className="tabular-nums text-gray-900">{activeCompany.cin}</b></span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0 whitespace-nowrap">
+                              <span className="inline-block px-3 py-1 bg-amber-600 text-white font-black text-[10.5px] uppercase tracking-widest rounded-md shadow-sm">
+                                PRICE QUOTATION / ESTIMATE
+                              </span>
+                              <div className="mt-2 text-[11px] space-y-1 leading-snug">
+                                <p className="text-gray-500">
+                                  Quote No: <span className="tabular-nums font-bold text-gray-900">{config.quotationNumber}</span>
+                                </p>
+                                <p className="text-gray-500">
+                                  Date: <span className="font-bold text-gray-900">{config.quoteDate ? new Date(config.quoteDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"}</span>
+                                </p>
+                                <p className="text-gray-500">
+                                  Est. Moving Date: <span className="font-bold text-amber-700">{config.moveDate ? new Date(config.moveDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"}</span>
+                                </p>
+                                <p className="text-gray-500">
+                                  Valid Till: <span className="font-bold text-red-600">{config.validUntil ? new Date(config.validUntil).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"}</span>
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Prepared For & Moving Route Summary */}
+                          <div className="grid grid-cols-2 gap-3.5 my-3 text-xs items-stretch">
+                            <div className="bg-gray-50/90 p-3 rounded-xl border border-gray-200 flex flex-col justify-between">
+                              <div>
+                                <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 mb-1">
+                                  Quotation Prepared For
+                                </p>
+                                <h2 className="text-[15px] font-black text-gray-950 leading-snug">
+                                  {customer.name || "Valued Client"}
+                                </h2>
+                                <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                                  <span className="text-[10.5px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
+                                    {config.serviceType}
+                                  </span>
+                                  {customer.moveScope && (
+                                    <span className="text-[10.5px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
+                                      {customer.moveScope}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="mt-2.5 pt-2 border-t border-gray-200/80 text-[11px] text-gray-600 space-y-0.5 leading-snug">
+                                {customer.phone && (
+                                  <p>Phone / WhatsApp: <b className="text-gray-900 tabular-nums">{customer.phone}</b></p>
+                                )}
+                                {customer.email && (
+                                  <p className="break-all">Email: <b className="text-gray-900">{customer.email}</b></p>
+                                )}
+                                {!customer.phone && !customer.email && (
+                                  <p className="text-gray-400 italic">Direct Quotation Estimate</p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="bg-gray-50/90 p-3 rounded-xl border border-gray-200 flex flex-col justify-between">
+                              <div>
+                                <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 mb-1">
+                                  Relocation Route &amp; Specifications
+                                </p>
+                                <div className="bg-white px-2.5 py-2 rounded-lg border border-gray-200 space-y-1 mb-2">
+                                  <div className="flex items-center justify-between font-bold text-gray-900 text-xs">
+                                    <span>{customer.originCity || "Origin"}</span>
+                                    <span className="text-amber-600 px-2">➔</span>
+                                    <span>{customer.destinationCity || "Destination"}</span>
+                                  </div>
+                                  <div className="flex justify-between text-[10.5px] text-gray-500">
+                                    <span>Floor: {customer.originFloor} (Lift: {customer.originLift})</span>
+                                    <span>Floor: {customer.destinationFloor} (Lift: {customer.destinationLift})</span>
+                                  </div>
+                                </div>
+                                {(customer.originAddress || customer.destinationAddress) && (
+                                  <div className="text-[10.5px] text-gray-700 space-y-1 leading-relaxed">
+                                    {customer.originAddress && (
+                                      <div className="flex items-start gap-1.5">
+                                        <span className="font-bold text-gray-900 shrink-0">From:</span>
+                                        <span className="break-words">{customer.originAddress}</span>
+                                      </div>
+                                    )}
+                                    {customer.destinationAddress && (
+                                      <div className="flex items-start gap-1.5">
+                                        <span className="font-bold text-gray-900 shrink-0">To:</span>
+                                        <span className="break-words">{customer.destinationAddress}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="mt-2 pt-2 border-t border-gray-200/80 flex justify-between items-center text-[11px]">
+                                <span className="text-gray-600 font-medium">Articles Count:</span>
+                                <span className="font-black text-gray-900 tabular-nums">
+                                  {items.length} items ({totalArticlesCount} total articles)
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        /* Continuation Header on Page 2+ */
+                        <div className="flex justify-between items-center pb-3 mb-4 border-b-2 border-amber-600">
+                          <div className="flex items-center gap-3">
+                            <img
+                              src="/logo.png"
+                              alt="Engineers Parcel"
+                              crossOrigin="anonymous"
+                              className="h-9 w-auto object-contain"
+                              onError={(e) => {
+                                e.target.style.display = "none";
+                              }}
+                            />
+                            <div className="border-l border-gray-200 pl-3">
+                              <p className="text-xs font-black text-gray-950 uppercase tracking-tight">
+                                {activeCompany.name}
+                              </p>
+                              <p className="text-[10px] text-gray-500">
+                                Client: <b className="text-gray-800">{customer.name || "Valued Client"}</b> • {customer.originCity} ➔ {customer.destinationCity}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <span className="inline-block px-2.5 py-0.5 bg-amber-100 text-amber-900 font-black text-[10px] uppercase tracking-wider rounded">
+                              Quotation Continued
+                            </span>
+                            <p className="text-[10.5px] text-gray-600 mt-1 tabular-nums">
+                              Quote No: <b className="text-gray-900">{config.quotationNumber}</b>
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Itemized Articles Table (renders if page has items, or empty state on 0 items) */}
+                      {(page.items.length > 0 || items.length === 0) && (
+                        <div className="mb-3 rounded-xl border border-gray-200">
+                          <table className="w-full text-left text-[11px] border-collapse">
+                            <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-200">
+                              <tr>
+                                <th className="py-1.5 px-2.5 text-center w-9">#</th>
+                                <th className="py-1.5 px-3">Article / Item Description</th>
+                                <th className="py-1.5 px-2.5 w-20">Category</th>
+                                <th className="py-1.5 px-2.5 text-center w-20 whitespace-nowrap">Qty / Unit</th>
+                                <th className="py-1.5 px-2.5 text-right w-24 whitespace-nowrap">Unit Rate (₹)</th>
+                                <th className="py-1.5 px-3 text-right w-24 whitespace-nowrap">Amount (₹)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-200">
+                              {page.items.map((item, localIdx) => {
+                                const rowNo = (item._globalIdx ?? localIdx) + 1;
+                                return (
+                                  <tr key={item.id || rowNo} className={localIdx % 2 === 0 ? "bg-white" : "bg-gray-50/50"}>
+                                    <td className="py-1.5 px-3 text-center text-gray-400 tabular-nums font-medium">{rowNo}</td>
+                                    <td className="py-1.5 px-3 font-bold text-gray-900 leading-snug">
+                                      {item.name}
+                                    </td>
+                                    <td className="py-1.5 px-3 text-gray-600">
+                                      <span className="inline-block px-2 py-0.5 bg-gray-100 rounded text-[10px] font-medium text-gray-700">
+                                        {item.category || "General"}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 px-3 text-center text-gray-800 tabular-nums font-bold whitespace-nowrap">
+                                      {item.qty} {item.unit || "Nos"}
+                                    </td>
+                                    <td className="py-1.5 px-3 text-right tabular-nums text-gray-700 whitespace-nowrap">
+                                      ₹{(parseFloat(item.rate) || 0).toLocaleString("en-IN")}
+                                    </td>
+                                    <td className="py-1.5 px-3 text-right font-black text-gray-900 tabular-nums whitespace-nowrap">
+                                      ₹{(parseFloat(item.amount) || 0).toLocaleString("en-IN")}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                              {items.length === 0 && (
+                                <tr>
+                                  <td colSpan="6" className="py-8 text-center text-gray-400 italic">
+                                    No items included in quotation yet.
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
+                      {/* Calculations, Bank Details, Terms & Stamp Footer on final page */}
+                      {page.showSummary && (
+                        <>
+                          {!isFirstPage && page.items.length === 0 && (
+                            <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-amber-50/80 border border-amber-200 flex items-center justify-between text-xs">
+                              <span className="font-black uppercase tracking-wider text-amber-900">
+                                Quotation Summary, Bank Details &amp; Signatory
+                              </span>
+                              <span className="text-[11px] text-amber-800 font-semibold tabular-nums">
+                                {items.length} Articles ({totalArticlesCount} Total Qty) • Subtotal ₹{itemsSubtotal.toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-2 items-start gap-4 my-3 text-xs">
+                            {/* Bank Transfer Details Box */}
+                            <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
+                              <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 mb-1">
+                                Booking Advance &amp; Bank Payment Details
+                              </p>
+                              <div className="text-[11px] text-gray-800 space-y-1 leading-snug">
+                                <p>Account Name: <b>{activeCompany.accountName}</b></p>
+                                <p>Bank: <b>{activeCompany.bank}</b> ({activeCompany.accountType})</p>
+                                <p>Account No: <b className="tabular-nums text-gray-900 text-xs tracking-wide">{activeCompany.accountNo}</b></p>
+                                <p>IFSC Code: <b className="tabular-nums text-gray-900">{activeCompany.ifsc}</b></p>
+                                <p>Branch: <b>{activeCompany.branch}</b></p>
+                                <p>UPI ID: <b className="tabular-nums text-gray-900">{activeCompany.upi}</b></p>
+                              </div>
+                            </div>
+
+                            {/* Charges Breakdown Table */}
+                            <div className="space-y-2">
+                              <div className="space-y-1 text-[11.5px]">
+                                <div className="flex justify-between text-gray-600">
+                                  <span>Inventory Articles Subtotal:</span>
+                                  <span className="font-bold text-gray-900 tabular-nums">
+                                    ₹{itemsSubtotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+
+                                {packingCharge > 0 && (
+                                  <div className="flex justify-between text-gray-600">
+                                    <span>Packaging Material &amp; Labor:</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">
+                                      ₹{packingCharge.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                {loadingCharge > 0 && (
+                                  <div className="flex justify-between text-gray-600">
+                                    <span>Loading Labor Charges (Origin):</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">
+                                      ₹{loadingCharge.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                {unloadingCharge > 0 && (
+                                  <div className="flex justify-between text-gray-600">
+                                    <span>Unloading &amp; Placement Labor:</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">
+                                      ₹{unloadingCharge.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                {insuranceCharge > 0 && (
+                                  <div className="flex justify-between text-gray-600">
+                                    <span>Transit Risk Insurance Cover ({config.insurancePercent}%):</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">
+                                      ₹{insuranceCharge.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                {otherCharges > 0 && (
+                                  <div className="flex justify-between text-gray-600">
+                                    <span>Toll / Floor Handling / Surcharge:</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">
+                                      ₹{otherCharges.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                {discountAmount > 0 && (
+                                  <div className="flex justify-between text-emerald-700 font-bold">
+                                    <span>Special Discount:</span>
+                                    <span className="tabular-nums">
+                                      -₹{discountAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                <div className="flex justify-between text-gray-800 font-bold pt-1 border-t border-gray-200">
+                                  <span>Net Taxable Value:</span>
+                                  <span className="tabular-nums">
+                                    ₹{netTaxable.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+
+                                {gstAmount > 0 && (
+                                  <div className="flex justify-between text-gray-600">
+                                    <span>GST ({config.gstRate}%):</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">
+                                      ₹{gstAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                <div className="flex justify-between items-center text-sm font-black text-gray-950 p-2.5 bg-amber-50 rounded-xl border border-amber-200 mt-1.5">
+                                  <span>Estimated Total Cost:</span>
+                                  <span className="text-[17px] text-amber-950 tabular-nums">
+                                    ₹{quoteGrandTotal.toLocaleString("en-IN")}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="px-2.5 py-2 bg-gray-50 rounded-lg border border-gray-200 text-left">
+                                <span className="text-[9.5px] text-gray-400 font-bold uppercase tracking-wider block">
+                                  Amount in Words:
+                                </span>
+                                <span className="text-[11px] font-bold text-gray-800 italic leading-snug">
+                                  {numberToWordsIndian(quoteGrandTotal)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Terms & Authorized Signatory Footer */}
+                          <div className="grid grid-cols-12 gap-5 pt-4 border-t border-gray-200 text-xs items-end">
+                            <div className="col-span-7">
+                              <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 mb-1">
+                                Terms &amp; Conditions / Guidelines:
+                              </p>
+                              <p className="text-[10.5px] text-gray-600 leading-relaxed whitespace-pre-line">
+                                {config.terms || "1. 50% advance upon packing commencement, balance 50% upon safe door delivery.\n2. Quotation valid for 15 days from issue date.\n3. Subject to Dhanbad jurisdiction."}
+                              </p>
+                            </div>
+
+                            <div className="col-span-5 text-right flex flex-col justify-end items-end">
+                              <p className="text-[10.5px] font-bold text-gray-800">
+                                For {activeCompany.name}
+                              </p>
+                              <div className="my-1.5 min-h-[64px] flex items-center justify-end">
+                                {config.includeStamp !== false ? (
+                                  <img
+                                    src="/signature.png"
+                                    alt="Official Stamp & Authorized Signature"
+                                    crossOrigin="anonymous"
+                                    className="h-16 w-auto max-w-[175px] object-contain"
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = "none";
+                                    }}
+                                  />
+                                ) : (
+                                  <div className="h-14 w-36 border border-dashed border-gray-300 rounded flex items-center justify-center text-[10px] text-gray-400">
+                                    Stamp / Seal
+                                  </div>
+                                )}
+                              </div>
+                              <p className="text-[11px] font-black text-gray-900 border-t border-gray-400 pt-1 w-44 text-center">
+                                Authorized Signatory
+                              </p>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Bottom Page Footer Bar */}
+                    <div className="pt-2.5 border-t border-gray-200 flex items-center justify-between text-[10px] text-gray-400 shrink-0">
+                      <span>
+                        {isLastPage
+                          ? `This is an official price quotation generated by Engineers Parcel. To confirm booking, reply with approval or call ${activeCompany.phone}.`
+                          : `Quotation ${config.quotationNumber} • ${customer.name || "Valued Client"}`}
+                      </span>
+                      <span className="font-bold text-gray-500 tabular-nums ml-3 whitespace-nowrap">
+                        {isLastPage ? `Page ${page.pageIndex + 1} of ${totalPages}` : `Continued on Page ${page.pageIndex + 2} of ${totalPages} →`}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-gray-600 mt-0.5 flex flex-wrap gap-x-3">
-                    <span>GSTIN: <b className="font-mono text-gray-900">{activeCompany.gstin}</b></span>
-                    <span>CIN: <b className="font-mono text-gray-900">{activeCompany.cin}</b></span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="sm:text-right shrink-0 mt-2 sm:mt-0 whitespace-nowrap">
-                <span className="inline-block px-3 py-1 bg-amber-600 text-white font-black text-[11px] uppercase tracking-widest rounded-lg shadow-sm">
-                  PRICE QUOTATION / ESTIMATE
-                </span>
-                <div className="mt-2 text-xs space-y-1">
-                  <p className="text-gray-500">Quote No: <span className="font-mono font-bold text-gray-900">{config.quotationNumber}</span></p>
-                  <p className="text-gray-500">Date: <span className="font-bold text-gray-900">{config.quoteDate ? new Date(config.quoteDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}</span></p>
-                  <p className="text-gray-500">Est. Moving Date: <span className="font-bold text-amber-700">{config.moveDate ? new Date(config.moveDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}</span></p>
-                  <p className="text-gray-500">Valid Till: <span className="font-bold text-red-600">{config.validUntil ? new Date(config.validUntil).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}</span></p>
-                </div>
-              </div>
-            </div>
-
-            {/* Prepared For & Moving Route Summary */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-6 text-xs">
-              <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
-                <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 mb-1">
-                  Quotation Prepared For
-                </p>
-                <h2 className="text-base font-black text-gray-950">
-                  {customer.name || "Valued Client"}
-                </h2>
-                <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
-                    {config.serviceType}
-                  </span>
-                  <span className="text-[11px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
-                    {customer.moveScope}
-                  </span>
-                </div>
-                <div className="mt-2.5 text-gray-600 space-y-1">
-                  {customer.phone && <p>Phone / WhatsApp: <b className="text-gray-900">{customer.phone}</b></p>}
-                  {customer.email && <p>Email: <b>{customer.email}</b></p>}
-                </div>
-              </div>
-
-              <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 flex flex-col justify-between">
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 mb-1">
-                    Relocation Route & Specifications
-                  </p>
-                  <div className="bg-white p-2.5 rounded-lg border border-gray-200 space-y-1 mb-2">
-                    <div className="flex items-center justify-between font-bold text-gray-900">
-                      <span>{customer.originCity || "Origin"}</span>
-                      <span className="text-amber-600">➔</span>
-                      <span>{customer.destinationCity || "Destination"}</span>
-                    </div>
-                    <div className="flex justify-between text-[11px] text-gray-500">
-                      <span>Floor: {customer.originFloor} (Lift: {customer.originLift})</span>
-                      <span>Floor: {customer.destinationFloor} (Lift: {customer.destinationLift})</span>
-                    </div>
-                  </div>
-                  <div className="text-[11px] text-gray-600 space-y-0.5">
-                    {customer.originAddress && <p className="truncate">From: {customer.originAddress}</p>}
-                    {customer.destinationAddress && <p className="truncate">To: {customer.destinationAddress}</p>}
-                  </div>
-                </div>
-                <div className="mt-2 pt-2 border-t border-gray-200 flex justify-between items-center text-[11px]">
-                  <span className="text-gray-600 font-medium">Articles Count:</span>
-                  <span className="font-black text-gray-900">{items.length} items ({totalArticlesCount} total articles)</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Itemized Articles Table */}
-            <div className="mb-6 overflow-hidden rounded-xl border border-gray-200">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-200">
-                  <tr>
-                    <th className="py-2.5 px-3 text-center w-10">#</th>
-                    <th className="py-2.5 px-3">Article / Item Description</th>
-                    <th className="py-2.5 px-3">Category</th>
-                    <th className="py-2.5 px-3 text-center">Qty / Unit</th>
-                    <th className="py-2.5 px-3 text-right">Unit Rate (₹)</th>
-                    <th className="py-2.5 px-3 text-right">Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200">
-                  {items.map((item, idx) => (
-                    <tr key={item.id || idx} className={idx % 2 === 0 ? "bg-white" : "bg-gray-50/50"}>
-                      <td className="py-2 px-3 text-center text-gray-400 font-mono">{idx + 1}</td>
-                      <td className="py-2 px-3 font-bold text-gray-900">
-                        {item.name}
-                      </td>
-                      <td className="py-2 px-3 text-gray-600">
-                        <span className="inline-block px-2 py-0.5 bg-gray-100 rounded text-[10px] font-medium text-gray-700">
-                          {item.category || "General"}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-center text-gray-800 font-mono font-bold">
-                        {item.qty} {item.unit || "Nos"}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono text-gray-700">
-                        ₹{(parseFloat(item.rate) || 0).toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-2 px-3 text-right font-black text-gray-900 font-mono">
-                        ₹{(parseFloat(item.amount) || 0).toLocaleString('en-IN')}
-                      </td>
-                    </tr>
-                  ))}
-                  {items.length === 0 && (
-                    <tr>
-                      <td colSpan="6" className="py-8 text-center text-gray-400 italic">
-                        No items included in quotation yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Calculations & Totals Breakdown */}
-            <div className="flex flex-col sm:flex-row justify-between items-start gap-6 my-6 text-xs">
-              {/* Bank Transfer Details Box */}
-              <div className="w-full sm:w-1/2 p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-1.5">
-                <p className="text-[10px] font-black uppercase tracking-wider text-amber-700">
-                  Booking Advance & Bank Payment Details
-                </p>
-                <div className="text-gray-800 space-y-1">
-                  <p>Account Name: <b>{activeCompany.accountName}</b></p>
-                  <p>Bank: <b>{activeCompany.bank}</b> ({activeCompany.accountType})</p>
-                  <p>Account No: <b className="font-mono text-gray-900 text-sm tracking-wide">{activeCompany.accountNo}</b></p>
-                  <p>IFSC Code: <b className="font-mono text-gray-900">{activeCompany.ifsc}</b></p>
-                  <p>Branch: <b>{activeCompany.branch}</b></p>
-                  <p>UPI ID: <b className="font-mono text-gray-900">{activeCompany.upi}</b></p>
-                </div>
-              </div>
-
-              {/* Charges Breakdown Table */}
-              <div className="w-full sm:w-1/2 space-y-2">
-                <div className="space-y-1.5 text-right">
-                  <div className="flex justify-between text-gray-600">
-                    <span>Inventory Articles Subtotal:</span>
-                    <span className="font-bold text-gray-900">₹{itemsSubtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-
-                  {packingCharge > 0 && (
-                    <div className="flex justify-between text-gray-600">
-                      <span>Packaging Material & Labor:</span>
-                      <span className="font-bold text-gray-900">₹{packingCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-
-                  {loadingCharge > 0 && (
-                    <div className="flex justify-between text-gray-600">
-                      <span>Loading Labor Charges (Origin):</span>
-                      <span className="font-bold text-gray-900">₹{loadingCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-
-                  {unloadingCharge > 0 && (
-                    <div className="flex justify-between text-gray-600">
-                      <span>Unloading & Placement Labor:</span>
-                      <span className="font-bold text-gray-900">₹{unloadingCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-
-                  {insuranceCharge > 0 && (
-                    <div className="flex justify-between text-gray-600">
-                      <span>Transit Risk Insurance Cover ({config.insurancePercent}%):</span>
-                      <span className="font-bold text-gray-900">₹{insuranceCharge.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-
-                  {otherCharges > 0 && (
-                    <div className="flex justify-between text-gray-600">
-                      <span>Toll / Floor Handling / Surcharge:</span>
-                      <span className="font-bold text-gray-900">₹{otherCharges.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-
-                  {discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-bold">
-                      <span>Special Discount:</span>
-                      <span>-₹{discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between text-gray-800 font-bold pt-1 border-t border-gray-200">
-                    <span>Net Taxable Value:</span>
-                    <span>₹{netTaxable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-
-                  {gstAmount > 0 && (
-                    <div className="flex justify-between text-gray-600">
-                      <span>GST ({config.gstRate}%):</span>
-                      <span className="font-bold text-gray-900">₹{gstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between items-center text-sm font-black text-gray-950 p-2.5 bg-amber-50 rounded-xl border border-amber-200 mt-2">
-                    <span>Estimated Total Cost:</span>
-                    <span className="text-lg text-amber-950">
-                      ₹{quoteGrandTotal.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-2.5 bg-gray-50 rounded-lg border border-gray-200 text-left">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">
-                    Amount in Words:
-                  </span>
-                  <span className="font-bold text-gray-800 italic">
-                    {numberToWordsIndian(quoteGrandTotal)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Terms & Authorized Signatory Footer */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-gray-200 text-xs">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 mb-1">
-                  Terms & Conditions / Guidelines:
-                </p>
-                <p className="text-[11px] text-gray-600 leading-relaxed whitespace-pre-line">
-                  {config.terms || "1. 50% advance upon packing commencement, balance 50% upon safe door delivery. 2. Quotation valid for 15 days from issue date. 3. Subject to Dhanbad jurisdiction."}
-                </p>
-              </div>
-
-              <div className="text-right flex flex-col justify-between items-end">
-                <p className="text-[11px] font-bold text-gray-800">
-                  For {activeCompany.name}
-                </p>
-                <div className="h-12 w-36 border border-dashed border-gray-300 rounded flex items-center justify-center my-2 text-[10px] text-gray-400 font-mono">
-                  [ Official Stamp / Seal ]
-                </div>
-                <p className="text-xs font-black text-gray-900 border-t border-gray-300 pt-1 w-40 text-center">
-                  Authorized Signatory
-                </p>
-              </div>
-            </div>
-
-            {/* Bottom Disclaimer */}
-            <div className="mt-8 pt-3 border-t border-gray-100 text-center text-[10px] text-gray-400">
-              This is an official price quotation generated by Engineers Parcel. To confirm booking, reply with approval or call +91 9708815717.
+                );
+              })}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Saved Quotations Slide-Over Drawer */}
+      {showSavedDrawer && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs no-print">
+          <div className="w-full max-w-2xl bg-white dark:bg-[#181818] h-full shadow-2xl flex flex-col border-l border-gray-200 dark:border-white/10">
+            <div className="p-4 sm:p-5 border-b border-gray-200 dark:border-white/10 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
+                  <FolderOpen className="h-5 w-5 text-amber-600" />
+                  <span>Saved Quotations ({savedQuotations.length})</span>
+                </h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Open, duplicate, update status, or manage multiple saved quotations
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleReset();
+                    setShowSavedDrawer(false);
+                  }}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1"
+                >
+                  <Plus className="h-3.5 w-3.5" /> New Quote
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSavedDrawer(false)}
+                  className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 border-b border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#141414] space-y-2.5">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <input
+                  type="text"
+                  value={savedSearch}
+                  onChange={(e) => setSavedSearch(e.target.value)}
+                  placeholder="Search by Quote No, Customer name, phone, city, or Booking ID..."
+                  className="w-full pl-9 pr-3 py-2 bg-white dark:bg-[#222] border border-gray-300 dark:border-white/10 rounded-xl text-xs text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {["all", "Draft", "Sent", "Approved", "Converted", "Archived"].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setSavedStatusFilter(st)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border capitalize transition ${
+                      savedStatusFilter === st
+                        ? "bg-gray-900 text-white border-gray-900 dark:bg-amber-600 dark:border-amber-600"
+                        : "bg-white dark:bg-[#222] text-gray-600 dark:text-gray-300 border-gray-200 dark:border-white/10"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {loadingSaved ? (
+                <div className="py-12 text-center text-xs text-gray-500">Loading saved quotations...</div>
+              ) : (
+                (() => {
+                  const qSearch = savedSearch.trim().toLowerCase();
+                  const filtered = savedQuotations.filter((q) => {
+                    const matchStatus = savedStatusFilter === "all" || (q.status || "Draft") === savedStatusFilter;
+                    if (!matchStatus) return false;
+                    if (!qSearch) return true;
+                    const haystack = [
+                      q.quotationNumber,
+                      q.title,
+                      q.lookupBookingId,
+                      q.customer?.name,
+                      q.customer?.phone,
+                      q.customer?.originCity,
+                      q.customer?.destinationCity,
+                      q.customer?.moveScope,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+                      .toLowerCase();
+                    return haystack.includes(qSearch);
+                  });
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="py-14 text-center text-xs text-gray-400">
+                        No saved quotations match your filter. Click <b>Save Quotation</b> in the toolbar to save one.
+                      </div>
+                    );
+                  }
+
+                  return filtered.map((q) => {
+                    const isActive = activeQuotationId === q._id;
+                    return (
+                      <div
+                        key={q._id}
+                        className={`p-4 rounded-xl border transition-all ${
+                          isActive
+                            ? "border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20"
+                            : "border-gray-200 dark:border-white/10 bg-white dark:bg-[#1f1f1f] hover:border-amber-300"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs font-black text-amber-700 dark:text-amber-400">
+                                {q.quotationNumber}
+                              </span>
+                              {isActive && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+                                  Currently Open
+                                </span>
+                              )}
+                              {q.customer?.moveScope && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+                                  {q.customer.moveScope}
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="text-sm font-black text-gray-900 dark:text-white mt-1">
+                              {q.customer?.name || "Valued Client"}
+                              {q.customer?.phone ? (
+                                <span className="ml-2 text-xs font-semibold text-gray-500">
+                                  • {q.customer.phone}
+                                </span>
+                              ) : null}
+                            </h3>
+                            <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
+                              {q.customer?.originCity || "Origin"} ➔ {q.customer?.destinationCity || "Destination"} •{" "}
+                              {(q.items || []).length} items ({q.summary?.totalArticlesCount || 0} articles)
+                            </p>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <div className="text-base font-black text-gray-950 dark:text-white tabular-nums">
+                              ₹{Number(q.summary?.grandTotal || 0).toLocaleString("en-IN")}
+                            </div>
+                            <div className="text-[10px] text-gray-400 flex items-center justify-end gap-1 mt-0.5">
+                              <Clock className="h-3 w-3" />
+                              {q.updatedAt
+                                ? new Date(q.updatedAt).toLocaleDateString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })
+                                : ""}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={q.status || "Draft"}
+                              onChange={(e) => handleUpdateSavedStatus(q._id, e.target.value)}
+                              className="px-2 py-1 bg-gray-50 dark:bg-[#2a2a2a] border border-gray-200 dark:border-white/10 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200"
+                            >
+                              <option value="Draft">Draft</option>
+                              <option value="Sent">Sent</option>
+                              <option value="Approved">Approved</option>
+                              <option value="Converted">Converted</option>
+                              <option value="Archived">Archived</option>
+                            </select>
+                            {q.updatedByName && (
+                              <span className="text-[10px] text-gray-400">by {q.updatedByName}</span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => applySavedQuotationToEditor(q, { asNewCopy: false })}
+                              className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
+                            >
+                              Open / Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => applySavedQuotationToEditor(q, { asNewCopy: true })}
+                              className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold"
+                              title="Duplicate into a separate new quotation"
+                            >
+                              Duplicate
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSavedQuotation(q._id, q.quotationNumber)}
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
+                              title="Delete saved quotation"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
-  </div>
   );
 }

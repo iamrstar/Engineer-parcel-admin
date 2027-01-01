@@ -611,12 +611,12 @@ const ExpenseTracker = ({ defaultTab }) => {
   const fmtDateTime = (d) =>
     d
       ? new Date(d).toLocaleString("en-IN", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
       : "—";
 
   const summary = trackerData?.summary || {};
@@ -830,11 +830,10 @@ const ExpenseTracker = ({ defaultTab }) => {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors ${
-                  activeTab === tab.id
+                className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors ${activeTab === tab.id
                     ? "bg-emerald-600 text-white shadow-sm"
                     : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                }`}
+                  }`}
               >
                 <Icon className="w-4 h-4" />
                 {tab.label}
@@ -859,11 +858,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors ${
-                    activeTab === tab.id
+                  className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors ${activeTab === tab.id
                       ? "bg-emerald-600 text-white shadow-sm"
                       : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                  }`}
+                    }`}
                 >
                   <Icon className="w-4 h-4" />
                   {tab.label}
@@ -908,9 +906,8 @@ const ExpenseTracker = ({ defaultTab }) => {
                   <TrendingUp className="w-3.5 h-3.5 text-emerald-400" /> Actual Net Profit
                 </div>
                 <div
-                  className={`text-2xl font-extrabold mt-1 ${
-                    effectiveNetProfit >= 0 ? "text-emerald-400" : "text-rose-400"
-                  }`}
+                  className={`text-2xl font-extrabold mt-1 ${effectiveNetProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                    }`}
                 >
                   {fmtInr(effectiveNetProfit)}
                 </div>
@@ -922,13 +919,12 @@ const ExpenseTracker = ({ defaultTab }) => {
               <div className="bg-white/10 rounded-xl p-4">
                 <div className="text-xs uppercase text-slate-300 font-semibold">Net Margin %</div>
                 <div
-                  className={`text-3xl font-black mt-1 ${
-                    effectiveNetMarginPct >= 10
+                  className={`text-3xl font-black mt-1 ${effectiveNetMarginPct >= 10
                       ? "text-emerald-400"
                       : effectiveNetMarginPct >= 0
                         ? "text-amber-400"
                         : "text-rose-400"
-                  }`}
+                    }`}
                 >
                   {effectiveNetMarginPct}%
                 </div>
@@ -1085,11 +1081,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                   type="button"
                   key={cat}
                   onClick={() => setDailyForm((prev) => ({ ...prev, category: cat }))}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-                    dailyForm.category === cat
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${dailyForm.category === cat
                       ? "bg-emerald-600 text-white border-emerald-600"
                       : "bg-gray-50 dark:bg-gray-900/40 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-emerald-50"
-                  }`}
+                    }`}
                 >
                   {cat}
                 </button>
@@ -1419,49 +1414,46 @@ const ExpenseTracker = ({ defaultTab }) => {
                   const rowNetProfit = rowRev - rowTotalExp;
                   const rowNetMargin = rowRev > 0 ? Number(((rowNetProfit / rowRev) * 100).toFixed(2)) : 0;
                   return (
-                  <tr
-                    key={row.month}
-                    onClick={() => {
-                      setSelectedMonth(row.month);
-                      setActiveTab("overview");
-                    }}
-                    className={`cursor-pointer hover:bg-emerald-50/50 dark:hover:bg-gray-700/40 ${
-                      row.month === selectedMonth ? "bg-emerald-50/70 dark:bg-emerald-950/20" : ""
-                    }`}
-                  >
-                    <td className="py-3 px-4 font-bold text-gray-900 dark:text-white">
-                      {row.label} {selectedYear}
-                    </td>
-                    <td className="py-3 px-3 text-right text-gray-500">{row.orders}</td>
-                    <td className="py-3 px-3 text-right font-semibold">{fmtInr(rowRev)}</td>
-                    <td className="py-3 px-3 text-right text-gray-600 dark:text-gray-300">{fmtInr(rowDirect)}</td>
-                    <td className="py-3 px-3 text-right text-indigo-600 dark:text-indigo-400">{fmtInr(row.salaries)}</td>
-                    <td className="py-3 px-3 text-right text-amber-600 dark:text-amber-400">{fmtInr(row.rent)}</td>
-                    <td className="py-3 px-3 text-right text-orange-600 dark:text-orange-400">
-                      {fmtInr((row.fuelAndTravel || 0) + (row.electricity || 0))}
-                    </td>
-                    <td className="py-3 px-3 text-right text-purple-600 dark:text-purple-400">{fmtInr(row.incentives)}</td>
-                    <td
-                      className={`py-3 px-3 text-right font-bold ${
-                        rowNetProfit >= 0 ? "text-emerald-600" : "text-rose-600"
-                      }`}
-                    >
-                      {fmtInr(rowNetProfit)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-extrabold">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-xs ${
-                          rowNetMargin >= 10
-                            ? "bg-emerald-100 text-emerald-800"
-                            : rowNetMargin >= 0
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-rose-100 text-rose-800"
+                    <tr
+                      key={row.month}
+                      onClick={() => {
+                        setSelectedMonth(row.month);
+                        setActiveTab("overview");
+                      }}
+                      className={`cursor-pointer hover:bg-emerald-50/50 dark:hover:bg-gray-700/40 ${row.month === selectedMonth ? "bg-emerald-50/70 dark:bg-emerald-950/20" : ""
                         }`}
+                    >
+                      <td className="py-3 px-4 font-bold text-gray-900 dark:text-white">
+                        {row.label} {selectedYear}
+                      </td>
+                      <td className="py-3 px-3 text-right text-gray-500">{row.orders}</td>
+                      <td className="py-3 px-3 text-right font-semibold">{fmtInr(rowRev)}</td>
+                      <td className="py-3 px-3 text-right text-gray-600 dark:text-gray-300">{fmtInr(rowDirect)}</td>
+                      <td className="py-3 px-3 text-right text-indigo-600 dark:text-indigo-400">{fmtInr(row.salaries)}</td>
+                      <td className="py-3 px-3 text-right text-amber-600 dark:text-amber-400">{fmtInr(row.rent)}</td>
+                      <td className="py-3 px-3 text-right text-orange-600 dark:text-orange-400">
+                        {fmtInr((row.fuelAndTravel || 0) + (row.electricity || 0))}
+                      </td>
+                      <td className="py-3 px-3 text-right text-purple-600 dark:text-purple-400">{fmtInr(row.incentives)}</td>
+                      <td
+                        className={`py-3 px-3 text-right font-bold ${rowNetProfit >= 0 ? "text-emerald-600" : "text-rose-600"
+                          }`}
                       >
-                        {rowNetMargin}%
-                      </span>
-                    </td>
-                  </tr>
+                        {fmtInr(rowNetProfit)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-extrabold">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-xs ${rowNetMargin >= 10
+                              ? "bg-emerald-100 text-emerald-800"
+                              : rowNetMargin >= 0
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-rose-100 text-rose-800"
+                            }`}
+                        >
+                          {rowNetMargin}%
+                        </span>
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>
@@ -1576,11 +1568,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                 fixedExpenses.map((fx) => (
                   <div
                     key={fx._id}
-                    className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
-                      fx.isActive
+                    className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${fx.isActive
                         ? "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800"
                         : "border-gray-200 bg-gray-100/60 opacity-60"
-                    }`}
+                      }`}
                   >
                     <div>
                       <div className="font-bold text-sm text-gray-900 dark:text-white">
@@ -1790,11 +1781,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                     <button
                       key={st}
                       onClick={() => setClaimsFilter(st)}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
-                        claimsFilter === st
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${claimsFilter === st
                           ? "bg-gray-900 text-white border-gray-900 dark:bg-emerald-600"
                           : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
-                      }`}
+                        }`}
                     >
                       {st}
                     </button>
@@ -1921,11 +1911,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                         <td className="py-3 px-3">
                           {c.approvalStatus === "approved" ? (
                             <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                                c.reimbursementStatus === "cut_from_petty_cash"
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${c.reimbursementStatus === "cut_from_petty_cash"
                                   ? "bg-amber-100 text-amber-800"
                                   : "bg-emerald-100 text-emerald-800"
-                              }`}
+                                }`}
                             >
                               <CheckCircle className="w-3 h-3 shrink-0" />{" "}
                               {c.reimbursementStatus === "cut_from_petty_cash"
@@ -1946,85 +1935,85 @@ const ExpenseTracker = ({ defaultTab }) => {
                         </td>
                         <td className="py-3 px-3 text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-[260px] ml-auto">
-                          {isAdmin ? (
-                            <>
-                              {c.approvalStatus === "pending" && (
-                                <>
-                                  <button
-                                    onClick={() => handleReviewClaim(c._id, "approve", "cut_from_petty_cash")}
-                                    className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold shadow-sm whitespace-nowrap"
-                                    title="Approve and deduct this amount from staff's Petty Cash balance"
-                                  >
-                                    Cut from Petty Cash
-                                  </button>
-                                  <button
-                                    onClick={() => handleReviewClaim(c._id, "approve", "paid")}
-                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
-                                  >
-                                    Approve &amp; Paid
-                                  </button>
-                                  <button
-                                    onClick={() => handleReviewClaim(c._id, "approve", "pending")}
-                                    className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
-                                  >
-                                    Approve (Unpaid)
-                                  </button>
-                                  <button
-                                    onClick={() => handleReviewClaim(c._id, "ask_proof")}
-                                    className="px-2.5 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-[11px] font-semibold whitespace-nowrap"
-                                    title="Ask staff to upload bill / receipt proof before approval"
-                                  >
-                                    {c.proofRequested ? "Ask Proof Again" : "Ask Proof"}
-                                  </button>
-                                  <button
-                                    onClick={() => handleReviewClaim(c._id, "reject")}
-                                    className="px-2.5 py-1 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-lg text-[11px] font-semibold whitespace-nowrap"
-                                  >
-                                    Reject
-                                  </button>
-                                </>
-                              )}
-                              {c.approvalStatus === "approved" && c.reimbursementStatus === "pending" && (
-                                <>
-                                  <button
-                                    onClick={() => handleReviewClaim(c._id, "approve", "cut_from_petty_cash")}
-                                    className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
-                                  >
-                                    Cut from Petty Cash
-                                  </button>
-                                  <button
-                                    onClick={() => handleReviewClaim(c._id, "approve", "paid")}
-                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
-                                  >
-                                    Mark Reimbursed
-                                  </button>
-                                </>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteExpense(c._id)}
-                                className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg inline-flex items-center"
-                                title="Delete Expense Claim"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </>
-                          ) : (
-                            c.approvalStatus !== "approved" ? (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteExpense(c._id)}
-                                className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg inline-flex items-center"
-                                title="Delete Expense Claim"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                            {isAdmin ? (
+                              <>
+                                {c.approvalStatus === "pending" && (
+                                  <>
+                                    <button
+                                      onClick={() => handleReviewClaim(c._id, "approve", "cut_from_petty_cash")}
+                                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold shadow-sm whitespace-nowrap"
+                                      title="Approve and deduct this amount from staff's Petty Cash balance"
+                                    >
+                                      Cut from Petty Cash
+                                    </button>
+                                    <button
+                                      onClick={() => handleReviewClaim(c._id, "approve", "paid")}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
+                                    >
+                                      Approve &amp; Paid
+                                    </button>
+                                    <button
+                                      onClick={() => handleReviewClaim(c._id, "approve", "pending")}
+                                      className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
+                                    >
+                                      Approve (Unpaid)
+                                    </button>
+                                    <button
+                                      onClick={() => handleReviewClaim(c._id, "ask_proof")}
+                                      className="px-2.5 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-[11px] font-semibold whitespace-nowrap"
+                                      title="Ask staff to upload bill / receipt proof before approval"
+                                    >
+                                      {c.proofRequested ? "Ask Proof Again" : "Ask Proof"}
+                                    </button>
+                                    <button
+                                      onClick={() => handleReviewClaim(c._id, "reject")}
+                                      className="px-2.5 py-1 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-lg text-[11px] font-semibold whitespace-nowrap"
+                                    >
+                                      Reject
+                                    </button>
+                                  </>
+                                )}
+                                {c.approvalStatus === "approved" && c.reimbursementStatus === "pending" && (
+                                  <>
+                                    <button
+                                      onClick={() => handleReviewClaim(c._id, "approve", "cut_from_petty_cash")}
+                                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
+                                    >
+                                      Cut from Petty Cash
+                                    </button>
+                                    <button
+                                      onClick={() => handleReviewClaim(c._id, "approve", "paid")}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap"
+                                    >
+                                      Mark Reimbursed
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteExpense(c._id)}
+                                  className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg inline-flex items-center"
+                                  title="Delete Expense Claim"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </>
                             ) : (
-                              <span className="text-xs text-gray-400" title="Approved expenses cannot be deleted">
-                                —
-                              </span>
-                            )
-                          )}
+                              c.approvalStatus !== "approved" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteExpense(c._id)}
+                                  className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg inline-flex items-center"
+                                  title="Delete Expense Claim"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <span className="text-xs text-gray-400" title="Approved expenses cannot be deleted">
+                                  —
+                                </span>
+                              )
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2217,13 +2206,12 @@ const ExpenseTracker = ({ defaultTab }) => {
                             </td>
                             <td className="py-3 px-4">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                                  entry.direction === "in"
+                                className={`px-2 py-0.5 rounded-full text-xs font-semibold ${entry.direction === "in"
                                     ? "bg-emerald-100 text-emerald-800"
                                     : entry.type === "expense_deduction"
                                       ? "bg-amber-100 text-amber-800"
                                       : "bg-blue-100 text-blue-800"
-                                }`}
+                                  }`}
                               >
                                 {entry.type === "cash_received"
                                   ? `Cash Received (${entry.sourceType || "COD"})`
@@ -2244,9 +2232,8 @@ const ExpenseTracker = ({ defaultTab }) => {
                               {entry.notes || "—"}
                             </td>
                             <td
-                              className={`py-3 px-4 text-right font-extrabold ${
-                                entry.direction === "in" ? "text-emerald-600" : "text-rose-600"
-                              }`}
+                              className={`py-3 px-4 text-right font-extrabold ${entry.direction === "in" ? "text-emerald-600" : "text-rose-600"
+                                }`}
                             >
                               {entry.direction === "in" ? "+" : "-"}
                               {fmtInr(entry.amount)}
@@ -2340,11 +2327,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                           sourceType: "Admin Float (Cash)",
                         }))
                       }
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                        adminPcForm.type === "cash_received"
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${adminPcForm.type === "cash_received"
                           ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                           : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-emerald-50"
-                      }`}
+                        }`}
                     >
                       + Give Money to Staff
                     </button>
@@ -2358,11 +2344,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                           sourceType: "Collected by Company",
                         }))
                       }
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                        adminPcForm.type === "settled_to_company"
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${adminPcForm.type === "settled_to_company"
                           ? "bg-blue-600 text-white border-blue-600 shadow-sm"
                           : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-blue-50"
-                      }`}
+                        }`}
                     >
                       Collect Cash Back (-)
                     </button>
@@ -2375,11 +2360,10 @@ const ExpenseTracker = ({ defaultTab }) => {
                           sourceType: "Admin Adjustment",
                         }))
                       }
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                        adminPcForm.type === "admin_adjustment"
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${adminPcForm.type === "admin_adjustment"
                           ? "bg-gray-900 text-white border-gray-900 dark:bg-gray-700"
                           : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50"
-                      }`}
+                        }`}
                     >
                       Adjustment (+/-)
                     </button>
@@ -2493,13 +2477,12 @@ const ExpenseTracker = ({ defaultTab }) => {
                     <button
                       type="submit"
                       disabled={savingAdminPc}
-                      className={`w-full px-4 py-2.5 text-white rounded-xl text-sm font-bold shadow-sm disabled:opacity-60 ${
-                        adminPcForm.type === "settled_to_company"
+                      className={`w-full px-4 py-2.5 text-white rounded-xl text-sm font-bold shadow-sm disabled:opacity-60 ${adminPcForm.type === "settled_to_company"
                           ? "bg-blue-600 hover:bg-blue-700"
                           : adminPcForm.type === "admin_adjustment"
                             ? "bg-gray-800 hover:bg-gray-900"
                             : "bg-emerald-600 hover:bg-emerald-700"
-                      }`}
+                        }`}
                     >
                       {savingAdminPc
                         ? "Saving..."
@@ -2686,13 +2669,12 @@ const ExpenseTracker = ({ defaultTab }) => {
                             </td>
                             <td className="py-3 px-4">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                                  entry.direction === "in"
+                                className={`px-2 py-0.5 rounded-full text-xs font-semibold ${entry.direction === "in"
                                     ? "bg-emerald-100 text-emerald-800"
                                     : entry.type === "expense_deduction"
                                       ? "bg-amber-100 text-amber-800"
                                       : "bg-blue-100 text-blue-800"
-                                }`}
+                                  }`}
                               >
                                 {entry.type === "cash_received"
                                   ? `Cash Received (${entry.sourceType || "COD"})`
@@ -2711,9 +2693,8 @@ const ExpenseTracker = ({ defaultTab }) => {
                               {entry.notes || "—"}
                             </td>
                             <td
-                              className={`py-3 px-4 text-right font-extrabold ${
-                                entry.direction === "in" ? "text-emerald-600" : "text-rose-600"
-                              }`}
+                              className={`py-3 px-4 text-right font-extrabold ${entry.direction === "in" ? "text-emerald-600" : "text-rose-600"
+                                }`}
                             >
                               {entry.direction === "in" ? "+" : "-"}
                               {fmtInr(entry.amount)}
